@@ -25,7 +25,8 @@ const STATUS_ICONS: [(&str, &str); 6] = [
 ];
 
 pub struct LookPreview {
-    pub widget: gtk::Box,
+    pub widgets: gtk::Box,
+    pub gallery: gtk::Grid,
     sample: gtk::Entry,
     theme: gtk::IconTheme,
     icons: Vec<(gtk::Image, &'static str, i32)>,
@@ -33,12 +34,9 @@ pub struct LookPreview {
 
 impl LookPreview {
     pub fn new(actions: Option<&gtk::Box>) -> Self {
-        let widget = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        let (controls, sample) = widget_samples();
-        widget.append(&label("Widgets"));
-        widget.append(&controls);
+        let (widgets, sample) = widget_samples();
         if let Some(actions) = actions {
-            widget.append(actions);
+            widgets.append(actions);
         }
 
         let gallery = gtk::Grid::builder()
@@ -70,11 +68,9 @@ impl LookPreview {
                 (image, name, size)
             })
             .collect();
-        widget.append(&label("Icons"));
-        widget.append(&gallery);
-
         Self {
-            widget,
+            widgets,
+            gallery,
             sample,
             theme,
             icons,
@@ -82,12 +78,17 @@ impl LookPreview {
     }
 
     pub fn update(&self, theme: Option<&str>, color: Option<&str>, font: Option<&str>, scale: f64) {
-        self.widget.remove_css_class("swatch-dark");
-        self.widget.remove_css_class("swatch-light");
-        match color {
-            Some("prefer-dark") => self.widget.add_css_class("swatch-dark"),
-            Some("prefer-light") => self.widget.add_css_class("swatch-light"),
-            _ => (),
+        for panel in [
+            self.widgets.upcast_ref::<gtk::Widget>(),
+            self.gallery.upcast_ref::<gtk::Widget>(),
+        ] {
+            panel.remove_css_class("swatch-dark");
+            panel.remove_css_class("swatch-light");
+            match color {
+                Some("prefer-dark") => panel.add_css_class("swatch-dark"),
+                Some("prefer-light") => panel.add_css_class("swatch-light"),
+                _ => (),
+            }
         }
 
         let attributes = pango::AttrList::new();
@@ -199,12 +200,4 @@ fn widget_samples() -> (gtk::Box, gtk::Entry) {
         scale.set_value(40.0);
     });
     (panel, entry)
-}
-
-fn label(text: &str) -> gtk::Label {
-    gtk::Label::builder()
-        .label(text)
-        .xalign(0.0)
-        .css_classes(["heading"])
-        .build()
 }

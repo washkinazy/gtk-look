@@ -1,6 +1,7 @@
 use gtk::{pango, prelude::*};
 
 pub struct FontSamples {
+    interface: gtk::Label,
     document: gtk::Label,
     monospace: gtk::Label,
 }
@@ -8,6 +9,7 @@ pub struct FontSamples {
 impl FontSamples {
     pub fn new() -> Self {
         Self {
+            interface: sample("The quick brown fox jumps over the lazy dog."),
             document: sample(
                 "Soft light filled the studio. The colors looked different by morning.",
             ),
@@ -15,25 +17,23 @@ impl FontSamples {
         }
     }
 
-    pub fn panel(&self, document: gtk::Box, monospace: gtk::Box) -> gtk::Grid {
-        let grid = gtk::Grid::builder()
-            .column_homogeneous(true)
-            .column_spacing(16)
-            .row_spacing(12)
-            .build();
-        for (row, (control, sample)) in [(&document, &self.document), (&monospace, &self.monospace)]
+    pub fn attach(&self, grid: &gtk::Grid, first_row: i32, pickers: [gtk::Box; 3]) {
+        for (offset, (picker, sample)) in pickers
             .into_iter()
+            .zip([&self.interface, &self.document, &self.monospace])
             .enumerate()
         {
-            control.add_css_class("swatch-preview-surface");
-            control.set_valign(gtk::Align::Start);
-            grid.attach(control, 0, row as i32, 1, 1);
-            grid.attach(sample, 1, row as i32, 1, 1);
+            picker.add_css_class("swatch-preview-surface");
+            picker.add_css_class("swatch-font-row");
+            picker.set_valign(gtk::Align::Start);
+            grid.attach(&picker, 0, first_row + offset as i32, 1, 1);
+            grid.attach(sample, 1, first_row + offset as i32, 1, 1);
         }
-        grid
     }
 
-    pub fn update(&self, document: Option<&str>, monospace: Option<&str>, scale: f64) {
+    pub fn update(&self, fonts: [Option<&str>; 3], scale: f64) {
+        let [interface, document, monospace] = fonts;
+        set_font(&self.interface, interface, scale);
         set_font(&self.document, document, scale);
         let monospace = monospace
             .filter(|font| !font.is_empty())
@@ -48,7 +48,7 @@ fn sample(text: &str) -> gtk::Label {
         .xalign(0.0)
         .wrap(true)
         .wrap_mode(pango::WrapMode::WordChar)
-        .css_classes(["swatch-preview-surface"])
+        .css_classes(["swatch-preview-surface", "swatch-font-row"])
         .build()
 }
 

@@ -160,43 +160,37 @@ impl Editor {
             font_samples: FontSamples::new(),
             toolkit_notice: toolkit_notice.clone(),
         });
-        let look = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(24)
+        let look = gtk::Grid::builder()
+            .column_homogeneous(true)
+            .column_spacing(20)
+            .row_spacing(8)
             .build();
-        let pickers = gtk::Box::builder()
+        let themes = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(12)
-            .hexpand(true)
+            .homogeneous(true)
+            .spacing(8)
+            .css_classes(["swatch-preview-surface"])
             .build();
-        let themes = control_list();
-        for id in [
-            "gtk-theme",
-            "color-scheme",
-            "icon-theme",
-            "cursor-theme",
-            "cursor-size",
-        ] {
+        for id in ["gtk-theme", "color-scheme"] {
             let field = settings::find_field(id).expect("look field");
-            append_control(&themes, &self.control(field, &display, false));
+            themes.append(&self.control(field, &display, false));
         }
-        pickers.append(&themes);
-        let fonts = control_list();
-        for id in ["font-name", "text-scaling-factor"] {
-            let field = settings::find_field(id).expect("look font field");
-            append_control(&fonts, &self.control(field, &display, false));
+        let cursor = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        cursor.set_valign(gtk::Align::Center);
+        let label = paragraph("Cursor and size");
+        label.set_hexpand(true);
+        cursor.append(&label);
+        for id in ["cursor-theme", "cursor-size"] {
+            let field = settings::find_field(id).expect("cursor field");
+            cursor.append(&self.field_input(field, &display));
         }
-        pickers.append(&fonts);
-        look.append(&pickers);
+        themes.append(&cursor);
 
-        let preview_section = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(10)
-            .width_request(300)
-            .hexpand(true)
-            .build();
-        preview_section.append(&heading("Preview"));
-        preview_section.append(&display.preview.widget);
+        look.attach(&heading("Look settings"), 0, 0, 1, 1);
+        look.attach(&heading("Widgets"), 1, 0, 1, 1);
+        look.attach(&themes, 0, 1, 1, 1);
+        look.attach(&display.preview.widgets, 1, 1, 1, 1);
+
         let gtk4_preview = gtk::Button::with_label("GTK 4");
         let editor = self.clone();
         let status = display.status.downgrade();
@@ -239,16 +233,31 @@ impl Editor {
         });
         preview_actions.append(&preview_button);
         preview_actions.append(&gtk4_preview);
-        preview_section.append(&toolkit_notice);
-        look.append(&preview_section);
+        display.preview.widgets.append(&toolkit_notice);
+
+        let icon_theme = settings::find_field("icon-theme").expect("icon theme field");
+        let icons = self.control(icon_theme, &display, false);
+        icons.add_css_class("swatch-preview-surface");
+        icons.set_valign(gtk::Align::Start);
+        look.attach(&heading("Icons"), 0, 2, 1, 1);
+        look.attach(&heading("Icon preview"), 1, 2, 1, 1);
+        look.attach(&icons, 0, 3, 1, 1);
+        look.attach(&display.preview.gallery, 1, 3, 1, 1);
+
+        look.attach(&heading("Fonts"), 0, 4, 1, 1);
+        look.attach(&heading("Font previews"), 1, 4, 1, 1);
+        let font_pickers = ["font-name", "document-font-name", "monospace-font-name"].map(|id| {
+            let field = settings::find_field(id).expect("font field");
+            self.control(field, &display, false)
+        });
+        display.font_samples.attach(&look, 5, font_pickers);
+        let scale = settings::find_field("text-scaling-factor").expect("text scaling field");
+        let scale = self.control(scale, &display, false);
+        scale.add_css_class("swatch-preview-surface");
+        scale.add_css_class("swatch-font-row");
+        look.attach(&scale, 0, 8, 1, 1);
         look_page.append(&look);
 
-        let document = settings::find_field("document-font-name").expect("document font field");
-        let monospace = settings::find_field("monospace-font-name").expect("monospace font field");
-        font_page.append(&display.font_samples.panel(
-            self.control(document, &display, true),
-            self.control(monospace, &display, true),
-        ));
         let rendering = control_list();
         for field in settings::TYPOGRAPHY.iter().filter(|field| {
             !matches!(
@@ -382,6 +391,11 @@ impl Editor {
             description.append(&sources);
         }
         row.append(&description);
+        row.append(&self.field_input(field, display));
+        row
+    }
+
+    fn field_input(self: &Rc<Self>, field: &'static Field, display: &Rc<Display>) -> gtk::Widget {
         let current = self.current(field);
         let enabled = self.snapshot.borrow().available(field);
         let input: gtk::Widget = if !enabled {
@@ -533,8 +547,7 @@ impl Editor {
             }
         };
         input.update_property(&[gtk::accessible::Property::Label(field.label)]);
-        row.append(&input);
-        row
+        input
     }
 
     fn dropdown(
@@ -630,8 +643,11 @@ impl Editor {
             scale,
         );
         display.font_samples.update(
-            current("document-font-name").as_deref(),
-            current("monospace-font-name").as_deref(),
+            [
+                current("font-name").as_deref(),
+                current("document-font-name").as_deref(),
+                current("monospace-font-name").as_deref(),
+            ],
             scale,
         );
     }
@@ -1065,8 +1081,9 @@ pub fn install_preview_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
         ".swatch-preview-surface { padding: 12px; border: 1px solid alpha(currentColor, 0.22); border-radius: 8px; background: alpha(currentColor, 0.045); }
-         .swatch-dark .swatch-preview-surface { background: #24262a; color: #f3f3f3; }
-         .swatch-light .swatch-preview-surface { background: #f5f5f5; color: #202124; }
+         .swatch-font-row { padding: 7px 12px; }
+         .swatch-preview-surface.swatch-dark { background: #24262a; color: #f3f3f3; }
+         .swatch-preview-surface.swatch-light { background: #f5f5f5; color: #202124; }
          .swatch-review-grid { padding: 12px; border-radius: 8px; background: alpha(currentColor, 0.06); }",
     );
     gtk::style_context_add_provider_for_display(
@@ -1137,7 +1154,9 @@ pub fn preview_window(args: &[String]) -> glib::ExitCode {
         install_preview_css();
         let preview = LookPreview::new(None);
         preview.update(None, None, None, 1.0);
-        content.append(&preview.widget);
+        content.append(&preview.widgets);
+        content.append(&heading("Icons"));
+        content.append(&preview.gallery);
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title("Swatch GTK 4 Preview")

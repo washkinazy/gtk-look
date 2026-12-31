@@ -134,8 +134,8 @@ fn show_window(app: &gtk::Application) {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Swatch")
-        .default_width(780)
-        .default_height(650)
+        .default_width(880)
+        .default_height(810)
         .child(&layout)
         .build();
     for page in ["look", "diagnostics"] {
