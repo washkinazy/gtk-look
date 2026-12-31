@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/washkinazy/swatch/compare/v0.1.0...v0.1.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** bump smallvec from 1.16.7 to 1.16.8 ([#2](https://github.com/washkinazy/swatch/issues/2)) ([1226368](https://github.com/washkinazy/swatch/commit/1226368355d9bb51c689d0046f0cdae857c954c0))
+
 ## 0.1.0 (2026-12-31)
 
 
