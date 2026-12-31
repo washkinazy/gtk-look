@@ -1,12 +1,22 @@
 # Swatch
 
-Swatch is a desktop appearance viewer written in Rust and GTK 4. Version 0.1.0
-shows three read-only views:
+Swatch is a desktop appearance editor written in Rust and GTK 4 for Fedora
+and Wayland. It shows the shared preferences, the user GTK 3 and GTK 4
+`settings.ini` files, and the GTK 4 values Swatch receives.
 
-- **GSettings** shows the shared desktop appearance preferences.
-- **GTK 3** shows the user GTK 3 `settings.ini` file.
-- **GTK 4** shows the user GTK 4 `settings.ini` file and the effective GTK 4
-  settings in Swatch.
+Stage changes in **Appearance** and review the destination list before
+applying. Swatch writes matching settings to GSettings and both GTK files,
+preserves unrelated keys and CSS, and offers **Undo last apply** during the
+session. Use **Stage sync** to copy an existing preference to its corresponding
+GTK files or **Stage resets** to clear selected overrides.
+
+- Adjust color preference, widget and icon themes, cursors, and fonts.
+- Open a separate GTK 4 window to preview a selected theme and cursor.
+- Expand **Typography**, **Desktop controls**, or **Sounds** for additional
+  settings. Sound previews use `canberra-gtk-play` when installed.
+- Use **Compatibility** to inspect session and portal settings, work with
+  per-app Flatpak theme overrides, and produce opt-in GTK 2, XSettings, and
+  XCursor export files. The export pane shows how to use each file.
 
 ## Local development with Podman
 
@@ -28,7 +38,7 @@ binary on the host, where it uses the host's GTK runtime and desktop settings.
 Launch Swatch from your graphical session. The GTK tabs read the `[Settings]`
 section of `settings.ini` in GTK 3 and GTK 4's directories under
 `${XDG_CONFIG_HOME:-$HOME/.config}`. The values in these files can differ from
-what GTK uses in your desktop session. Reopen Swatch to take a fresh snapshot.
+what GTK uses in your desktop session. Use **Discard and reload** to take a fresh snapshot.
 
 ## Local installation
 
@@ -44,3 +54,25 @@ just install
 Open **Swatch** from the application launcher or run `swatch` with
 `~/.local/bin` on your PATH. Run `just uninstall` to remove the executable
 and launcher.
+
+
+## Profiles and command line
+
+Use **Profiles and reset** to save the current appearance or load a profile
+into pending changes. Profile files are readable INI with a versioned
+`[Profile]` section, `[Settings]` values and optional `[Reset]` entries.
+Save to a new path to keep the previous profile.
+
+```sh
+swatch inspect --json
+swatch save evening.swatch color-scheme gtk-theme cursor-size
+swatch plan evening.swatch --json
+swatch apply evening.swatch
+swatch reset color-scheme
+swatch reset color-scheme --apply
+```
+
+`plan` and `reset` without `--apply` report changes without writing them.
+`swatch --help` lists all commands and `swatch inspect` lists the field IDs.
+
+See [ROADMAP.md](ROADMAP.md) for the feature phases and acceptance checks.

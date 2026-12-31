@@ -1,0 +1,811 @@
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use gtk::{gdk, gio, glib, pango, prelude::*};
+
+use crate::discovery::{self, Kind};
+use crate::settings::{self, Field, Input, Plan, Selection, Snapshot};
+
+type Entries = BTreeMap<String, Selection>;
+
+struct Editor {
+    root: glib::WeakRef<gtk::Box>,
+    snapshot: RefCell<Snapshot>,
+    pending: RefCell<Entries>,
+    last: RefCell<Option<Plan>>,
+    catalog: [Vec<discovery::Entry>; 4],
+    on_applied: Box<dyn Fn()>,
+}
+
+pub fn panel(on_applied: impl Fn() + 'static) -> gtk::Box {
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    let editor = Rc::new(Editor {
+        root: root.downgrade(),
+        snapshot: RefCell::new(Snapshot::read()),
+        pending: RefCell::default(),
+        last: RefCell::default(),
+        catalog: [Kind::Theme, Kind::Icon, Kind::Cursor, Kind::Sound].map(discovery::discover),
+        on_applied: Box::new(on_applied),
+    });
+    editor.render("");
+    root
+}
+
+struct Display {
+    status: gtk::Label,
+    details: gtk::Label,
+    apply: gtk::Button,
+    preview: gtk::Box,
+    sample: gtk::Label,
+    image: gtk::Image,
+}
+
+impl Editor {
+    fn render(self: &Rc<Self>, message: &str) {
+        let Some(root) = self.root.upgrade() else {
+            return;
+        };
+        while let Some(child) = root.first_child() {
+            root.remove(&child);
+        }
+
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let apply = gtk::Button::with_label("Apply");
+        apply.add_css_class("suggested-action");
+        let reload = gtk::Button::with_label("Discard and reload");
+        let undo = gtk::Button::with_label("Undo last apply");
+        let sync = gtk::Button::with_label("Stage sync…");
+        let editor = self.clone();
+        sync.connect_clicked(move |origin| editor.selection_dialog(origin, false));
+        undo.set_sensitive(self.last.borrow().is_some());
+        for button in [&apply, &undo, &reload, &sync] {
+            actions.append(button);
+        }
+        let status = paragraph(message);
+        status.set_accessible_role(gtk::AccessibleRole::Status);
+        let details = paragraph("");
+        details.set_selectable(true);
+        let changes = gtk::Expander::builder()
+            .label("Pending changes")
+            .expanded(true)
+            .child(&details)
+            .build();
+        root.append(&actions);
+        root.append(&status);
+        root.append(&changes);
+
+        let preview = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(12)
+            .css_classes(["swatch-preview"])
+            .build();
+        let image = gtk::Image::from_icon_name("preferences-desktop-theme");
+        image.set_pixel_size(32);
+        let sample = paragraph("The quick brown fox jumps over the lazy dog.");
+        preview.append(&image);
+        preview.append(&sample);
+        root.append(&preview);
+
+        let display = Rc::new(Display {
+            status,
+            details,
+            apply: apply.clone(),
+            preview,
+            sample,
+            image,
+        });
+        let color = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        color.append(&heading("Color"));
+        color.append(&self.control(&settings::COLOR, &display));
+        color.append(&crate::observation::portal_color_row());
+        root.append(&color);
+
+        let appearance = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        appearance.append(&heading("Themes and fonts"));
+        for field in settings::APPEARANCE {
+            appearance.append(&self.control(field, &display));
+        }
+        let preview_button = gtk::Button::with_label("Open theme and cursor preview");
+        let editor = self.clone();
+        let status = display.status.downgrade();
+        preview_button.connect_clicked(move |_| {
+            if let Err(error) = editor.open_preview()
+                && let Some(status) = status.upgrade()
+            {
+                status.set_text(&error);
+            }
+        });
+        appearance.append(&preview_button);
+        root.append(&appearance);
+
+        for (title, fields) in [
+            ("Typography", settings::TYPOGRAPHY),
+            ("Desktop controls", settings::CONTROLS),
+            ("Sounds", settings::SOUNDS),
+        ] {
+            let controls = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            for field in fields {
+                controls.append(&self.control(field, &display));
+            }
+            if title == "Sounds" {
+                let play = gtk::Button::with_label("Play test sound");
+                let editor = self.clone();
+                let status = display.status.downgrade();
+                play.connect_clicked(move |_| {
+                    let status = status.clone();
+                    match editor.play_sound() {
+                        Ok(child) => {
+                            if let Some(status) = status.upgrade() {
+                                status.set_text("Playing test sound…");
+                            }
+                            child.wait_check_async(gio::Cancellable::NONE, move |result| {
+                                report(
+                                    &status,
+                                    result
+                                        .map(|()| "Test sound finished.".into())
+                                        .map_err(|error| format!("Test sound failed: {error}")),
+                                );
+                            });
+                        }
+                        Err(error) => report(&status, Err(error)),
+                    }
+                });
+                controls.append(&play);
+            }
+            root.append(
+                &gtk::Expander::builder()
+                    .label(title)
+                    .child(&controls)
+                    .build(),
+            );
+        }
+
+        root.append(&self.profile_panel(&display));
+        let editor = self.clone();
+        let status = display.status.downgrade();
+        apply.connect_clicked(move |_| {
+            let result = editor
+                .snapshot
+                .borrow()
+                .plan(&editor.pending.borrow())
+                .and_then(|plan| plan.apply().map(|_| plan));
+            match result {
+                Ok(plan) => {
+                    let count = plan.destinations().len();
+                    editor.last.replace(Some(plan));
+                    editor.after_write(&format!("Applied {count} changes."));
+                }
+                Err(error) => {
+                    if let Some(status) = status.upgrade() {
+                        status.set_text(&error);
+                    }
+                }
+            }
+        });
+        let editor = self.clone();
+        let status = display.status.downgrade();
+        undo.connect_clicked(move |_| {
+            let result = editor.last.borrow().as_ref().map(Plan::undo);
+            match result {
+                Some(Ok(())) => {
+                    editor.last.take();
+                    editor.after_write("Previous settings restored.");
+                }
+                Some(Err(error)) => {
+                    if let Some(status) = status.upgrade() {
+                        status.set_text(&error);
+                    }
+                }
+                None => (),
+            }
+        });
+        let editor = self.clone();
+        reload.connect_clicked(move |_| {
+            editor.pending.borrow_mut().clear();
+            editor.snapshot.replace(Snapshot::read());
+            (editor.on_applied)();
+            editor.render("Current settings reloaded.");
+        });
+        self.refresh(&display);
+    }
+
+    fn after_write(self: &Rc<Self>, message: &str) {
+        self.pending.borrow_mut().clear();
+        self.snapshot.replace(Snapshot::read());
+        (self.on_applied)();
+        self.render(message);
+    }
+
+    fn current(&self, field: &Field) -> Option<String> {
+        match self.pending.borrow().get(field.id) {
+            Some(Selection::Set(value)) => Some(value.clone()),
+            Some(Selection::Reset) => None,
+            None => self.snapshot.borrow().current(field),
+        }
+    }
+
+    fn set(self: &Rc<Self>, field: &Field, value: Selection, display: &Display) {
+        let baseline = self.snapshot.borrow().current(field);
+        let mut pending = self.pending.borrow_mut();
+        if matches!(&value, Selection::Set(text) if baseline.as_ref() == Some(text)) {
+            pending.remove(field.id);
+        } else {
+            pending.insert(field.id.into(), value);
+        }
+        drop(pending);
+        display.status.set_text("");
+        self.refresh(display);
+    }
+
+    fn control(self: &Rc<Self>, field: &'static Field, display: &Rc<Display>) -> gtk::Box {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        row.set_valign(gtk::Align::Center);
+        let description = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        description.set_hexpand(true);
+        description.append(&paragraph(field.label));
+        let sources = paragraph(&field.sources());
+        sources.add_css_class("dim-label");
+        description.append(&sources);
+        row.append(&description);
+        let current = self.current(field);
+        let enabled = self.snapshot.borrow().available(field);
+        let input: gtk::Widget = if !enabled {
+            paragraph("Unavailable").upcast()
+        } else if let Some(catalog) = self.theme_catalog(field) {
+            let mut values = Vec::new();
+            let mut labels = Vec::new();
+            for entry in catalog {
+                values.push(entry.id.clone());
+                let support = if field.id == "gtk-theme" {
+                    match (entry.gtk3, entry.gtk4) {
+                        (true, true) => " · GTK 3 and GTK 4",
+                        (true, false) => " · GTK 3",
+                        (false, true) => " · GTK 4",
+                        _ => "",
+                    }
+                } else {
+                    ""
+                };
+                labels.push(if entry.name == entry.id {
+                    format!("{}{support}", entry.name)
+                } else {
+                    format!("{} ({}){support}", entry.name, entry.id)
+                });
+            }
+            if let Some(current) = &current
+                && !values.contains(current)
+            {
+                values.insert(0, current.clone());
+                labels.insert(0, format!("{current} · current"));
+            }
+            if field.id == "gtk-theme" && !values.iter().any(|id| id == "Adwaita") {
+                values.push("Adwaita".into());
+                labels.push("Adwaita · built in".into());
+            }
+            self.dropdown(field, current.as_deref(), values, labels, display)
+                .upcast()
+        } else {
+            match field.input {
+                Input::Color => {
+                    let choices = ["default", "prefer-light", "prefer-dark"];
+                    self.dropdown(
+                        field,
+                        current.as_deref(),
+                        choices.map(String::from).to_vec(),
+                        choices
+                            .map(|v| settings::color_label(v).to_owned())
+                            .to_vec(),
+                        display,
+                    )
+                    .upcast()
+                }
+                Input::Choice(choices) => {
+                    let mut values: Vec<String> = choices.iter().map(|v| (*v).into()).collect();
+                    if let Some(current) = &current
+                        && !values.contains(current)
+                    {
+                        values.insert(0, current.clone());
+                    }
+                    self.dropdown(field, current.as_deref(), values.clone(), values, display)
+                        .upcast()
+                }
+                Input::Boolean => {
+                    let switch = gtk::Switch::builder()
+                        .active(
+                            current.as_deref() == Some("true") || current.as_deref() == Some("1"),
+                        )
+                        .valign(gtk::Align::Center)
+                        .build();
+                    let editor = self.clone();
+                    let display = display.clone();
+                    switch.connect_active_notify(move |value| {
+                        editor.set(
+                            field,
+                            Selection::Set(value.is_active().to_string()),
+                            &display,
+                        )
+                    });
+                    switch.upcast()
+                }
+                Input::Integer(min, max) => {
+                    let spin = gtk::SpinButton::with_range(f64::from(min), f64::from(max), 1.0);
+                    spin.set_value(
+                        current
+                            .as_deref()
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(f64::from(min)),
+                    );
+                    let editor = self.clone();
+                    let display = display.clone();
+                    spin.connect_value_changed(move |value| {
+                        editor.set(
+                            field,
+                            Selection::Set(value.value_as_int().to_string()),
+                            &display,
+                        )
+                    });
+                    spin.upcast()
+                }
+                Input::Decimal(min, max) => {
+                    let spin = gtk::SpinButton::with_range(min, max, 0.05);
+                    spin.set_value(
+                        current
+                            .as_deref()
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(1.0),
+                    );
+                    let editor = self.clone();
+                    let display = display.clone();
+                    spin.connect_value_changed(move |value| {
+                        editor.set(
+                            field,
+                            Selection::Set(format!("{:.2}", value.value())),
+                            &display,
+                        )
+                    });
+                    spin.upcast()
+                }
+                Input::Font => {
+                    let button = gtk::FontButton::new();
+                    if let Some(value) = current {
+                        button.set_font(&value);
+                    }
+                    let editor = self.clone();
+                    let display = display.clone();
+                    button.connect_font_set(move |value| {
+                        if let Some(font) = value.font() {
+                            editor.set(field, Selection::Set(font.to_string()), &display);
+                        }
+                    });
+                    button.upcast()
+                }
+                Input::Text => {
+                    let entry = gtk::Entry::builder()
+                        .text(current.unwrap_or_default())
+                        .width_chars(16)
+                        .build();
+                    let editor = self.clone();
+                    let display = display.clone();
+                    entry.connect_changed(move |value| {
+                        editor.set(field, Selection::Set(value.text().to_string()), &display)
+                    });
+                    entry.upcast()
+                }
+            }
+        };
+        input.update_property(&[gtk::accessible::Property::Label(field.label)]);
+        row.append(&input);
+        row
+    }
+
+    fn dropdown(
+        self: &Rc<Self>,
+        field: &'static Field,
+        current: Option<&str>,
+        values: Vec<String>,
+        labels: Vec<String>,
+        display: &Rc<Display>,
+    ) -> gtk::DropDown {
+        let titles: Vec<_> = labels.iter().map(String::as_str).collect();
+        let control = gtk::DropDown::from_strings(&titles);
+        let selected = values
+            .iter()
+            .position(|value| Some(value.as_str()) == current);
+        control.set_selected(
+            selected
+                .map(|index| index as u32)
+                .unwrap_or(gtk::INVALID_LIST_POSITION),
+        );
+        control.set_enable_search(titles.len() > 8);
+        let editor = self.clone();
+        let display = display.clone();
+        control.connect_selected_notify(move |control| {
+            if let Some(value) = values.get(control.selected() as usize) {
+                editor.set(field, Selection::Set(value.clone()), &display);
+            }
+        });
+        control
+    }
+
+    fn theme_catalog(&self, field: &Field) -> Option<&[discovery::Entry]> {
+        match field.id {
+            "gtk-theme" => Some(&self.catalog[0]),
+            "icon-theme" => Some(&self.catalog[1]),
+            "cursor-theme" => Some(&self.catalog[2]),
+            "sound-theme" => Some(&self.catalog[3]),
+            _ => None,
+        }
+    }
+
+    fn refresh(&self, display: &Display) {
+        match self.snapshot.borrow().plan(&self.pending.borrow()) {
+            Ok(plan) => {
+                display.apply.set_sensitive(!plan.is_empty());
+                let destinations = plan.destinations();
+                if destinations.is_empty() {
+                    display.details.set_text("No pending changes.");
+                } else {
+                    let mut lines = destinations;
+                    lines.extend(plan.notes);
+                    if let Some(Selection::Set(id)) = self.pending.borrow().get("gtk-theme")
+                        && let Some(theme) = self.catalog[0].iter().find(|entry| entry.id == *id)
+                    {
+                        if !theme.gtk3 {
+                            lines.push("This theme has no GTK 3 stylesheet. GTK 3 apps may fall back to their default theme.".into());
+                        }
+                        if !theme.gtk4 {
+                            lines.push("This theme has no GTK 4 stylesheet. GTK 4 apps may fall back to their default theme.".into());
+                        }
+                    }
+                    display.details.set_text(&lines.join("\n"));
+                }
+            }
+            Err(error) => {
+                display.apply.set_sensitive(false);
+                display.details.set_text(&error);
+            }
+        }
+
+        let color = self.current(&settings::COLOR);
+        for class in ["swatch-dark", "swatch-light"] {
+            display.preview.remove_css_class(class);
+        }
+        match color.as_deref() {
+            Some("prefer-dark") => display.preview.add_css_class("swatch-dark"),
+            Some("prefer-light") => display.preview.add_css_class("swatch-light"),
+            _ => (),
+        }
+        if let Some(font) = settings::find_field("font-name").and_then(|field| self.current(field))
+        {
+            let attrs = pango::AttrList::new();
+            attrs.insert(pango::AttrFontDesc::new(
+                &pango::FontDescription::from_string(&font),
+            ));
+            display.sample.set_attributes(Some(&attrs));
+        } else {
+            display.sample.set_attributes(None);
+        }
+        if let Some(name) = settings::find_field("icon-theme").and_then(|field| self.current(field))
+        {
+            let theme = gtk::IconTheme::new();
+            theme.set_theme_name(Some(&name));
+            let icon = theme.lookup_icon(
+                "folder",
+                &["folder-symbolic"],
+                32,
+                1,
+                gtk::TextDirection::None,
+                gtk::IconLookupFlags::empty(),
+            );
+            display.image.set_paintable(Some(&icon));
+        }
+    }
+
+    fn open_preview(&self) -> Result<(), String> {
+        let current = |id| settings::find_field(id).and_then(|field| self.current(field));
+        let theme = current("gtk-theme").unwrap_or_default();
+        if self.catalog[0]
+            .iter()
+            .any(|entry| entry.id == theme && !entry.gtk4)
+        {
+            return Err(format!(
+                "{theme} has no installed GTK 4 stylesheet to preview."
+            ));
+        }
+        let binary = std::env::current_exe().map_err(|error| error.to_string())?;
+        let argv = [
+            "--preview-appearance".to_owned(),
+            current("icon-theme").unwrap_or_default(),
+            current("cursor-theme").unwrap_or_default(),
+            current("cursor-size").unwrap_or_default(),
+            current("font-name").unwrap_or_default(),
+            self.current(&settings::COLOR).unwrap_or_default(),
+        ];
+        let command = gio::SubprocessLauncher::new(gio::SubprocessFlags::NONE);
+        if !theme.is_empty() {
+            command.setenv("GTK_THEME", &theme, true);
+        }
+        if let Some(cursor) = current("cursor-theme") {
+            command.setenv("XCURSOR_THEME", cursor, true);
+        }
+        if let Some(size) = current("cursor-size") {
+            command.setenv("XCURSOR_SIZE", size, true);
+        }
+        let arguments: Vec<&std::ffi::OsStr> = std::iter::once(binary.as_os_str())
+            .chain(argv.iter().map(std::ffi::OsStr::new))
+            .collect();
+        let _ = command
+            .spawn(&arguments)
+            .map_err(|err| format!("Could not start the GTK 4 preview: {err}"))?;
+        Ok(())
+    }
+
+    fn play_sound(&self) -> Result<gio::Subprocess, String> {
+        let theme = settings::find_field("sound-theme").and_then(|field| self.current(field));
+        let property = theme.map(|theme| format!("--property=canberra.xdg-theme.name={theme}"));
+        let mut arguments: Vec<&std::ffi::OsStr> = vec![
+            std::ffi::OsStr::new("canberra-gtk-play"),
+            std::ffi::OsStr::new("--id=message-new-instant"),
+        ];
+        arguments.extend(property.iter().map(std::ffi::OsStr::new));
+        gio::Subprocess::newv(&arguments, gio::SubprocessFlags::STDERR_SILENCE)
+            .map_err(|error| format!("Could not start the sound preview: {error}"))
+    }
+
+    fn profile_panel(self: &Rc<Self>, display: &Rc<Display>) -> gtk::Expander {
+        let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let save = gtk::Button::with_label("Save profile");
+        let load = gtk::Button::with_label("Open profile");
+        let reset = gtk::Button::with_label("Stage resets…");
+        for button in [&save, &load, &reset] {
+            actions.append(button);
+        }
+        panel.append(&actions);
+        let editor = self.clone();
+        let display_for_save = display.clone();
+        save.connect_clicked(move |widget| {
+            let dialog = chooser(widget, gtk::FileChooserAction::Save, "Save Swatch profile");
+            dialog.set_current_name("appearance.swatch");
+            let snapshot = editor.snapshot.borrow();
+            let mut entries: Entries = settings::fields()
+                .filter(|field| snapshot.available(field))
+                .filter_map(|field| {
+                    let value = snapshot.current(field)?;
+                    field.validate(&value).ok()?;
+                    Some((field.id.to_owned(), Selection::Set(value)))
+                })
+                .collect();
+            entries.extend(editor.pending.borrow().clone());
+            let status = display_for_save.status.downgrade();
+            connect_file(&dialog, move |path| {
+                report(
+                    &status,
+                    crate::profile::write(&path, &entries).map(|()| "Profile saved.".into()),
+                );
+            });
+            dialog.show();
+        });
+        let editor = self.clone();
+        let display = display.clone();
+        load.connect_clicked(move |widget| {
+            let dialog = chooser(widget, gtk::FileChooserAction::Open, "Open Swatch profile");
+            let editor = editor.clone();
+            let status = display.status.downgrade();
+            connect_file(&dialog, move |path| match crate::profile::read(&path) {
+                Ok(entries) => {
+                    editor.pending.borrow_mut().extend(entries);
+                    editor.render("Profile loaded into pending changes.");
+                }
+                Err(error) => report(&status, Err(error)),
+            });
+            dialog.show();
+        });
+        let editor = self.clone();
+        reset.connect_clicked(move |widget| editor.selection_dialog(widget, true));
+        gtk::Expander::builder()
+            .label("Profiles and reset")
+            .child(&panel)
+            .build()
+    }
+
+    fn selection_dialog(self: &Rc<Self>, origin: &gtk::Button, reset: bool) {
+        let parent = origin.root().and_downcast::<gtk::Window>();
+        let dialog = gtk::Dialog::builder()
+            .title(if reset {
+                "Stage preference resets"
+            } else {
+                "Stage settings sync"
+            })
+            .modal(true)
+            .default_height(440)
+            .build();
+        dialog.set_transient_for(parent.as_ref());
+        dialog.add_button("Cancel", gtk::ResponseType::Cancel);
+        dialog.add_button("Stage selected", gtk::ResponseType::Accept);
+        let fields = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        fields.set_margin_top(16);
+        fields.set_margin_bottom(16);
+        fields.set_margin_start(16);
+        fields.set_margin_end(16);
+        if !reset {
+            fields.append(&paragraph(
+                "Choose which current values to copy to their matching settings files.",
+            ));
+        }
+        let snapshot = self.snapshot.borrow();
+        let selections: Vec<_> = settings::fields()
+            .filter(|field| snapshot.available(field))
+            .filter_map(|field| {
+                let selection = if reset {
+                    Selection::Reset
+                } else {
+                    let value = snapshot.current(field)?;
+                    field.validate(&value).ok()?;
+                    Selection::Set(value)
+                };
+                let check = gtk::CheckButton::with_label(field.label);
+                fields.append(&check);
+                Some((field.id, check, selection))
+            })
+            .collect();
+        drop(snapshot);
+        let scroll = gtk::ScrolledWindow::builder()
+            .vexpand(true)
+            .child(&fields)
+            .build();
+        dialog.content_area().append(&scroll);
+        let editor = self.clone();
+        dialog.connect_response(move |dialog, response| {
+            if response == gtk::ResponseType::Accept {
+                for (id, check, selection) in &selections {
+                    if check.is_active() {
+                        editor
+                            .pending
+                            .borrow_mut()
+                            .insert((*id).to_owned(), selection.clone());
+                    }
+                }
+                editor.render(if reset {
+                    "Reset choices are staged."
+                } else {
+                    "Sync choices are staged."
+                });
+            }
+            dialog.close();
+        });
+        dialog.present();
+    }
+}
+
+fn chooser(
+    parent: &gtk::Button,
+    action: gtk::FileChooserAction,
+    title: &str,
+) -> gtk::FileChooserNative {
+    let window = parent.root().and_downcast::<gtk::Window>();
+    gtk::FileChooserNative::new(Some(title), window.as_ref(), action, None, None)
+}
+
+fn connect_file(dialog: &gtk::FileChooserNative, f: impl Fn(PathBuf) + 'static) {
+    dialog.connect_response(move |dialog, response| {
+        if response == gtk::ResponseType::Accept
+            && let Some(path) = dialog.file().and_then(|file| file.path())
+        {
+            f(path);
+        }
+        dialog.destroy();
+    });
+}
+
+fn report(label: &glib::WeakRef<gtk::Label>, result: Result<String, String>) {
+    if let Some(label) = label.upgrade() {
+        label.set_text(&match result {
+            Ok(message) | Err(message) => message,
+        });
+    }
+}
+
+fn paragraph(text: &str) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .wrap(true)
+        .wrap_mode(pango::WrapMode::WordChar)
+        .xalign(0.0)
+        .build()
+}
+
+fn heading(text: &str) -> gtk::Label {
+    let label = paragraph(text);
+    label.add_css_class("heading");
+    label
+}
+
+pub fn install_preview_css() {
+    let Some(display) = gdk::Display::default() else {
+        return;
+    };
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(
+        ".swatch-preview { padding: 16px; border: 1px solid alpha(currentColor, 0.25); border-radius: 8px; }
+         .swatch-preview.swatch-dark { background: #24262a; color: #f3f3f3; }
+         .swatch-preview.swatch-light { background: #f5f5f5; color: #202124; }",
+    );
+    gtk::style_context_add_provider_for_display(
+        &display,
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+}
+
+pub fn preview_window(args: &[String]) -> glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id("io.github.washkinazy.Swatch.Preview")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    let args = args.to_owned();
+    app.connect_activate(move |app| {
+        if let Some(settings) = gtk::Settings::default() {
+            for (property, value) in [
+                "gtk-icon-theme-name",
+                "gtk-cursor-theme-name",
+                "",
+                "gtk-font-name",
+            ]
+            .into_iter()
+            .zip(&args)
+            {
+                if !property.is_empty() && !value.is_empty() {
+                    settings.set_property(property, value);
+                }
+            }
+            if let Some(size) = args.get(2).and_then(|value| value.parse::<i32>().ok())
+                && size >= 0
+            {
+                settings.set_property("gtk-cursor-theme-size", size);
+            }
+            if let Some(preference) = args.get(4) {
+                match preference.as_str() {
+                    "prefer-dark" => {
+                        settings.set_property("gtk-application-prefer-dark-theme", true)
+                    }
+                    "prefer-light" => {
+                        settings.set_property("gtk-application-prefer-dark-theme", false)
+                    }
+                    _ => (),
+                }
+            }
+        }
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(12)
+            .margin_top(24)
+            .margin_bottom(24)
+            .margin_start(24)
+            .margin_end(24)
+            .build();
+        content.append(&heading("Widget and cursor preview"));
+        content.append(&paragraph(
+            "Hover over the controls to see their cursor shapes.",
+        ));
+        content.append(&gtk::Entry::builder().text("Edit this sample text").build());
+        content.append(&gtk::Button::with_label("Sample button"));
+        content.append(&gtk::CheckButton::with_label("Sample check button"));
+        content.append(&gtk::Scale::with_range(
+            gtk::Orientation::Horizontal,
+            0.0,
+            100.0,
+            1.0,
+        ));
+        let window = gtk::ApplicationWindow::builder()
+            .application(app)
+            .title("Swatch Preview")
+            .default_width(440)
+            .child(&content)
+            .build();
+        window.present();
+    });
+    app.run_with_args::<&str>(&[])
+}
