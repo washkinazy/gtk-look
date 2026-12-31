@@ -1,4 +1,5 @@
 mod cli;
+mod comparison;
 mod compat;
 mod discovery;
 mod editor;
@@ -58,11 +59,16 @@ fn show_window(app: &gtk::Application) {
     let sources = std::array::from_fn::<_, 3, _>(|_| gtk::Box::new(gtk::Orientation::Vertical, 24));
     refresh_sources(&sources);
     let observed = sources.clone();
+    let (compare_panel, comparison) = comparison::Comparison::panel();
     pages.add_titled(
-        &settings_page(&[editor::panel(move || refresh_sources(&observed))]),
+        &settings_page(&[editor::panel(move || {
+            refresh_sources(&observed);
+            comparison.refresh();
+        })]),
         Some("appearance"),
         "Appearance",
     );
+    pages.add_titled(&settings_page(&[compare_panel]), Some("compare"), "Compare");
     for ((id, label), source) in [
         ("gsettings", "GSettings"),
         ("gtk3", "GTK 3"),
@@ -131,7 +137,7 @@ fn desktop_preferences() -> gtk::Box {
     let (section, rows) = settings_section("Desktop preferences (GSettings)");
     let snapshot = settings::Snapshot::read();
     for field in settings::fields().filter(|field| field.gsettings.is_some()) {
-        let value = snapshot.current(field);
+        let value = snapshot.gsettings_value(field);
         let value = match (field.id, value.as_deref()) {
             ("color-scheme", Some(value)) => settings::color_label(value),
             (_, Some("")) => "Not set",
