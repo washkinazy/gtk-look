@@ -8,15 +8,22 @@ shows three read-only views:
 - **GTK 4** shows the user GTK 4 `settings.ini` file and the effective GTK 4
   settings in Swatch.
 
-## Build and try it
+## Local development with Podman
 
-On Fedora, install a Rust toolchain (1.89 or newer), a C linker, pkg-config,
-Just, and `gtk4-devel`. Install `gsettings-desktop-schemas` if the GNOME interface
-schema is missing.
+Install Just and Podman on the host. The Fedora image in the `Containerfile`
+supplies Rust, the linker, pkg-config, and the GTK 4 development libraries.
 
 ```sh
-cargo run --locked
+just check
+just test
+just run
 ```
+
+The recipes share the Cargo downloads and compilation outputs under
+`target/podman/`. The first invocation builds the dev image and fetches
+locked Cargo dependencies. Later invocations reuse the image layers and
+the Cargo caches. `just run` builds in the container and starts the resulting
+binary on the host, where it uses the host's GTK runtime and desktop settings.
 
 Launch Swatch from your graphical session. The GTK tabs read the `[Settings]`
 section of `settings.ini` in GTK 3 and GTK 4's directories under
@@ -24,6 +31,9 @@ section of `settings.ini` in GTK 3 and GTK 4's directories under
 what GTK uses in your desktop session. Reopen Swatch to take a fresh snapshot.
 
 ## Local installation
+
+`just install` builds a release directly on the host. On Fedora this requires
+Rust 1.89 or newer, a C linker, pkg-config, and `gtk4-devel`.
 
 ```sh
 just install

@@ -44,7 +44,10 @@ Document the required checks and branch rules once they are active.
 
 ## Validation
 
-Run the checks appropriate to the change:
+Use `just check`, `just test`, and `just run` for the Podman-backed local loop.
+The dev image defines the native build dependencies. The GUI runs on the host.
+
+Run additional checks appropriate to the change:
 
 ```sh
 cargo fmt --all -- --check
