@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Swatch
+Comment=View desktop appearance settings
+Exec=swatch
+Icon=preferences-desktop-theme
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=appearance;theme;icons;cursor;font;
