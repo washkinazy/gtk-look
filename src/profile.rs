@@ -7,8 +7,8 @@ use crate::settings::{Selection, find_field};
 use std::collections::{BTreeMap, HashSet, btree_map::Entry};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub type Entries = BTreeMap<String, Selection>;
@@ -60,6 +60,101 @@ pub fn read(path: &Path) -> Result<Entries, String> {
 pub fn write(path: &Path, entries: &Entries) -> Result<(), String> {
     let text = encode(entries)?;
     write_new(path, text.as_bytes()).map_err(|error| format!("Write {}: {error}", path.display()))
+}
+
+/// A small, user-owned catalogue of portable profile files.
+#[derive(Clone)]
+pub struct Library {
+    directory: PathBuf,
+}
+
+impl Library {
+    pub fn host() -> Self {
+        Self {
+            directory: gtk::glib::user_data_dir().join("swatch/profiles"),
+        }
+    }
+
+    pub fn names(&self) -> Result<Vec<String>, String> {
+        match fs::symlink_metadata(&self.directory) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            _ => self.check_directory()?,
+        }
+        let entries = fs::read_dir(&self.directory).map_err(|error| self.error(error))?;
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| self.error(error))?;
+            if !entry
+                .file_type()
+                .map_err(|error| self.error(error))?
+                .is_file()
+            {
+                continue;
+            }
+            let path = entry.path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "swatch")
+                && let Some(name) = path.file_stem().and_then(|stem| stem.to_str())
+                && validate_name(name).is_ok()
+            {
+                names.push(name.to_owned());
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    pub fn read(&self, name: &str) -> Result<Entries, String> {
+        let file = self.path(name)?;
+        self.check_directory()?;
+        read(&file)
+    }
+
+    pub fn save(&self, name: &str, entries: &Entries) -> Result<PathBuf, String> {
+        let file = self.path(name)?;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.directory)
+            .map_err(|error| self.error(error))?;
+        self.check_directory()?;
+        write(&file, entries)?;
+        Ok(file)
+    }
+
+    fn path(&self, name: &str) -> Result<PathBuf, String> {
+        validate_name(name)?;
+        Ok(self.directory.join(format!("{name}.swatch")))
+    }
+
+    fn check_directory(&self) -> Result<(), String> {
+        let metadata = fs::symlink_metadata(&self.directory).map_err(|error| self.error(error))?;
+        if !metadata.is_dir() {
+            return Err(self.error("expected a profile directory"));
+        }
+        Ok(())
+    }
+
+    fn error(&self, error: impl std::fmt::Display) -> String {
+        format!("{}: {error}", self.directory.display())
+    }
+}
+
+fn validate_name(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name.len() > 120
+        || name.trim() != name
+        || !name.chars().any(char::is_alphanumeric)
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-'))
+    {
+        return Err(
+            "Use a profile name made of letters, numbers, spaces, hyphens or underscores.".into(),
+        );
+    }
+    Ok(())
 }
 
 fn decode(text: &str) -> Result<Entries, String> {
@@ -186,7 +281,6 @@ mod tests {
     use super::*;
     use std::env;
     use std::os::unix::fs::{PermissionsExt, symlink};
-    use std::path::PathBuf;
 
     struct Fixture(PathBuf);
 
@@ -305,5 +399,30 @@ mod tests {
         assert!(read(&path).unwrap_err().contains("exceeds"));
         fs::write(&path, [0xFF]).unwrap();
         assert!(read(&path).unwrap_err().contains("not valid UTF-8"));
+    }
+    #[test]
+    fn library_lists_named_profiles_and_refuses_overwrites() {
+        let fixture = Fixture::new();
+        let library = Library {
+            directory: fixture.0.join("profiles"),
+        };
+        assert!(library.names().unwrap().is_empty());
+        let contents =
+            Entries::from([("color-scheme".into(), Selection::Set("prefer-dark".into()))]);
+        let evening = library.save("Écriture sombre", &contents).unwrap();
+        library.save("Daylight", &Entries::new()).unwrap();
+        assert_eq!(library.names().unwrap(), ["Daylight", "Écriture sombre"]);
+        assert_eq!(library.read("Écriture sombre").unwrap(), contents);
+        assert!(library.save("Écriture sombre", &Entries::new()).is_err());
+        assert_eq!(read(&evening).unwrap(), contents);
+        for invalid in ["", ".", "..", "../profile", " nested", "a/b"] {
+            assert!(
+                library.save(invalid, &Entries::new()).is_err(),
+                "{invalid:?}"
+            );
+        }
+        symlink(&evening, library.directory.join("Alias.swatch")).unwrap();
+        assert!(library.read("Alias").is_err());
+        assert_eq!(library.names().unwrap(), ["Daylight", "Écriture sombre"]);
     }
 }

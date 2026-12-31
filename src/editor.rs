@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gtk::{gdk, gio, glib, pango, prelude::*};
 
 use crate::discovery::{self, Kind};
+use crate::profile::{self, Library};
 use crate::settings::{self, Field, Input, Plan, Selection, Snapshot};
 
 type Entries = BTreeMap<String, Selection>;
@@ -107,7 +108,8 @@ impl Editor {
         for field in settings::APPEARANCE {
             appearance.append(&self.control(field, &display));
         }
-        let preview_button = gtk::Button::with_label("Open theme and cursor preview");
+        let preview_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let preview_button = gtk::Button::with_label("Preview in GTK 4");
         let editor = self.clone();
         let status = display.status.downgrade();
         preview_button.connect_clicked(move |_| {
@@ -117,7 +119,39 @@ impl Editor {
                 status.set_text(&error);
             }
         });
-        appearance.append(&preview_button);
+        preview_actions.append(&preview_button);
+        let preview_button = gtk::Button::with_label("Preview in GTK 3");
+        let editor = self.clone();
+        let status = display.status.downgrade();
+        preview_button.connect_clicked(move |_| {
+            let current = |id| settings::find_field(id).and_then(|field| editor.current(field));
+            let theme = current("gtk-theme");
+            if let Some(theme) = &theme
+                && editor.catalog[0]
+                    .iter()
+                    .any(|entry| entry.id == *theme && !entry.gtk3)
+            {
+                report(
+                    &status,
+                    Err(format!(
+                        "{theme} has no installed GTK 3 stylesheet to preview."
+                    )),
+                );
+                return;
+            }
+            let status = status.clone();
+            crate::gtk3::open_preview(
+                theme.as_deref(),
+                current("icon-theme").as_deref(),
+                current("cursor-theme").as_deref(),
+                current("cursor-size").as_deref(),
+                current("font-name").as_deref(),
+                current("color-scheme").as_deref(),
+                move |result| report(&status, result.map(|()| "GTK 3 preview opened.".into())),
+            );
+        });
+        preview_actions.append(&preview_button);
+        appearance.append(&preview_actions);
         root.append(&appearance);
 
         for (title, fields) in [
@@ -130,29 +164,10 @@ impl Editor {
                 controls.append(&self.control(field, &display));
             }
             if title == "Sounds" {
-                let play = gtk::Button::with_label("Play test sound");
                 let editor = self.clone();
-                let status = display.status.downgrade();
-                play.connect_clicked(move |_| {
-                    let status = status.clone();
-                    match editor.play_sound() {
-                        Ok(child) => {
-                            if let Some(status) = status.upgrade() {
-                                status.set_text("Playing test sound…");
-                            }
-                            child.wait_check_async(gio::Cancellable::NONE, move |result| {
-                                report(
-                                    &status,
-                                    result
-                                        .map(|()| "Test sound finished.".into())
-                                        .map_err(|error| format!("Test sound failed: {error}")),
-                                );
-                            });
-                        }
-                        Err(error) => report(&status, Err(error)),
-                    }
-                });
-                controls.append(&play);
+                controls.append(&crate::sound::preview_panel(move || {
+                    settings::find_field("sound-theme").and_then(|field| editor.current(field))
+                }));
             }
             root.append(
                 &gtk::Expander::builder()
@@ -173,9 +188,18 @@ impl Editor {
                 .and_then(|plan| plan.apply().map(|_| plan));
             match result {
                 Ok(plan) => {
-                    let count = plan.destinations().len();
+                    let details = plan.details();
+                    let updated: std::collections::BTreeSet<_> = details
+                        .iter()
+                        .map(|change| change.destination.as_str())
+                        .collect();
+                    let message = format!(
+                        "Applied {} changes.\nUpdated {}. Running apps may need to reopen.",
+                        details.len(),
+                        updated.into_iter().collect::<Vec<_>>().join(", "),
+                    );
                     editor.last.replace(Some(plan));
-                    editor.after_write(&format!("Applied {count} changes."));
+                    editor.after_write(&message);
                 }
                 Err(error) => {
                     if let Some(status) = status.upgrade() {
@@ -252,7 +276,11 @@ impl Editor {
         let current = self.current(field);
         let enabled = self.snapshot.borrow().available(field);
         let input: gtk::Widget = if !enabled {
-            paragraph("Unavailable").upcast()
+            let missing = field.gsettings.map_or_else(
+                || "Unavailable".into(),
+                |(schema, key)| format!("Unavailable: {schema} has no {key} setting."),
+            );
+            paragraph(&missing).upcast()
         } else if let Some(catalog) = self.theme_catalog(field) {
             let mut values = Vec::new();
             let mut labels = Vec::new();
@@ -532,16 +560,18 @@ impl Editor {
         Ok(())
     }
 
-    fn play_sound(&self) -> Result<gio::Subprocess, String> {
-        let theme = settings::find_field("sound-theme").and_then(|field| self.current(field));
-        let property = theme.map(|theme| format!("--property=canberra.xdg-theme.name={theme}"));
-        let mut arguments: Vec<&std::ffi::OsStr> = vec![
-            std::ffi::OsStr::new("canberra-gtk-play"),
-            std::ffi::OsStr::new("--id=message-new-instant"),
-        ];
-        arguments.extend(property.iter().map(std::ffi::OsStr::new));
-        gio::Subprocess::newv(&arguments, gio::SubprocessFlags::STDERR_SILENCE)
-            .map_err(|error| format!("Could not start the sound preview: {error}"))
+    fn capture_profile(&self) -> Entries {
+        let snapshot = self.snapshot.borrow();
+        let mut entries: Entries = settings::fields()
+            .filter(|field| snapshot.available(field))
+            .filter_map(|field| {
+                let value = snapshot.current(field)?;
+                field.validate(&value).ok()?;
+                Some((field.id.to_owned(), Selection::Set(value)))
+            })
+            .collect();
+        entries.extend(self.pending.borrow().clone());
+        entries
     }
 
     fn profile_panel(self: &Rc<Self>, display: &Rc<Display>) -> gtk::Expander {
@@ -553,20 +583,12 @@ impl Editor {
         for button in [&save, &load, &reset] {
             actions.append(button);
         }
+        panel.append(&self.named_profiles());
         panel.append(&actions);
         let editor = self.clone();
         let display_for_save = display.clone();
         save.connect_clicked(move |widget| {
-            let snapshot = editor.snapshot.borrow();
-            let mut entries: Entries = settings::fields()
-                .filter(|field| snapshot.available(field))
-                .filter_map(|field| {
-                    let value = snapshot.current(field)?;
-                    field.validate(&value).ok()?;
-                    Some((field.id.to_owned(), Selection::Set(value)))
-                })
-                .collect();
-            entries.extend(editor.pending.borrow().clone());
+            let entries = editor.capture_profile();
             let status = display_for_save.status.downgrade();
             choose_file(widget, true, move |path| {
                 report(
@@ -597,6 +619,116 @@ impl Editor {
             .label("Profiles and reset")
             .child(&panel)
             .build()
+    }
+
+    fn named_profiles(self: &Rc<Self>) -> gtk::Box {
+        let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        let name = gtk::Entry::builder()
+            .placeholder_text("Profile name")
+            .hexpand(true)
+            .build();
+        let save = gtk::Button::with_label("Save named profile");
+        let import = gtk::Button::with_label("Import into library");
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        actions.append(&name);
+        actions.append(&save);
+        actions.append(&import);
+        panel.append(&actions);
+
+        let profiles = gtk::DropDown::from_strings(&[]);
+        profiles.set_hexpand(true);
+        let stage = gtk::Button::with_label("Stage selected profile");
+        let export = gtk::Button::with_label("Export selected profile");
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        actions.append(&profiles);
+        actions.append(&stage);
+        actions.append(&export);
+        panel.append(&actions);
+        let notice = paragraph("");
+        panel.append(&notice);
+
+        let stage_target = stage.downgrade();
+        let export_target = export.downgrade();
+        profiles.connect_selected_notify(move |profiles| {
+            let has_profile = profiles.selected_item().is_some();
+            if let Some(stage) = stage_target.upgrade() {
+                stage.set_sensitive(has_profile);
+            }
+            if let Some(export) = export_target.upgrade() {
+                export.set_sensitive(has_profile);
+            }
+        });
+        stage.set_sensitive(false);
+        export.set_sensitive(false);
+
+        let library = Library::host();
+        refresh_library(&profiles, &library, &notice, None);
+        let latest = (
+            profiles.clone(),
+            notice.clone(),
+            name.clone(),
+            library.clone(),
+            self.clone(),
+        );
+        save.connect_clicked(move |_| {
+            let (profiles, notice, name, library, editor) = &latest;
+            let name = name.text();
+            match library.save(&name, &editor.capture_profile()) {
+                Ok(_) => refresh_library(profiles, library, notice, Some(&name)),
+                Err(error) => notice.set_text(&error),
+            }
+        });
+
+        let library_ref = (profiles.clone(), notice.clone(), name, library.clone());
+        import.connect_clicked(move |origin| {
+            let (profiles, notice, name, library) = library_ref.clone();
+            let name = name.text();
+            choose_file(origin, false, move |path| {
+                match path
+                    .and_then(|path| profile::read(&path))
+                    .and_then(|entries| library.save(&name, &entries))
+                {
+                    Ok(_) => refresh_library(&profiles, &library, &notice, Some(&name)),
+                    Err(error) => notice.set_text(&error),
+                }
+            });
+        });
+        let editor = self.clone();
+        let staged = (profiles.clone(), notice.clone(), library.clone());
+        stage.connect_clicked(move |_| {
+            let (profiles, notice, library) = &staged;
+            let Some(name) = selected_profile(profiles) else {
+                return;
+            };
+            match library.read(&name) {
+                Ok(entries) => {
+                    editor.pending.borrow_mut().extend(entries);
+                    editor.render(&format!("Profile “{name}” staged."));
+                }
+                Err(error) => notice.set_text(&error),
+            }
+        });
+        export.connect_clicked(move |origin| {
+            let Some(name) = selected_profile(&profiles) else {
+                return;
+            };
+            let entries = match library.read(&name) {
+                Ok(entries) => entries,
+                Err(error) => {
+                    notice.set_text(&error);
+                    return;
+                }
+            };
+            let notice = notice.downgrade();
+            choose_file(origin, true, move |path| {
+                report(
+                    &notice,
+                    path.and_then(|path| profile::write(&path, &entries))
+                        .map(|()| "Profile exported.".into()),
+                );
+            });
+        });
+        panel
     }
 
     fn selection_dialog(self: &Rc<Self>, origin: &gtk::Button, reset: bool) {
@@ -685,6 +817,35 @@ impl Editor {
             }
         });
         dialog.present();
+    }
+}
+
+fn selected_profile(list: &gtk::DropDown) -> Option<glib::GString> {
+    list.selected_item()
+        .and_downcast::<gtk::StringObject>()
+        .map(|item| item.string())
+}
+
+fn refresh_library(
+    list: &gtk::DropDown,
+    library: &Library,
+    notice: &gtk::Label,
+    saved: Option<&str>,
+) {
+    match library.names() {
+        Ok(names) => {
+            let values: Vec<_> = names.iter().map(String::as_str).collect();
+            list.set_model(Some(&gtk::StringList::new(&values)));
+            if let Some(name) = saved {
+                if let Some(index) = values.iter().position(|item| *item == name) {
+                    list.set_selected(index as u32);
+                }
+                notice.set_text(&format!("Saved profile “{name}”."));
+            } else if values.is_empty() {
+                notice.set_text("No named profiles yet.");
+            }
+        }
+        Err(error) => notice.set_text(&error),
     }
 }
 

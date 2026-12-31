@@ -4,10 +4,13 @@ mod compat;
 mod discovery;
 mod editor;
 mod flatpak_override;
+mod gtk3;
 mod ini;
+mod niri_cursor;
 mod observation;
 mod profile;
 mod settings;
+mod sound;
 
 use gtk::{glib, prelude::*};
 
@@ -82,6 +85,7 @@ fn show_window(app: &gtk::Application) {
     pages.add_titled(
         &settings_page(&[
             observation::compatibility_panel(),
+            niri_cursor::panel(),
             compat::panel(),
             flatpak_override::panel(),
         ]),
@@ -110,6 +114,7 @@ fn refresh_sources(sources: &[gtk::Box; 3]) {
     }
     sources[0].append(&desktop_preferences());
     sources[1].append(&settings_file("gtk-3.0"));
+    sources[1].append(&gtk3::settings_panel());
     sources[2].append(&settings_file("gtk-4.0"));
     sources[2].append(&gtk_settings());
 }

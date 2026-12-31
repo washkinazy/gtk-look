@@ -137,7 +137,7 @@ impl From<&fs::Metadata> for Identity {
     }
 }
 
-struct SavedExport {
+pub(crate) struct SavedExport {
     path: PathBuf,
     content: String,
     identity: Identity,
@@ -145,6 +145,17 @@ struct SavedExport {
 
 impl SavedExport {
     fn create(directory: &Path, kind: ExportKind, content: String) -> Result<Self, String> {
+        Self::create_named(directory, kind.file_name(), content)
+    }
+
+    pub(crate) fn create_named(
+        directory: &Path,
+        file_name: &str,
+        content: String,
+    ) -> Result<Self, String> {
+        if Path::new(file_name).file_name() != Some(OsStr::new(file_name)) {
+            return Err("Expected a single export file name.".into());
+        }
         check_directories(directory, true)?;
         let seconds = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -156,7 +167,7 @@ impl SavedExport {
             .mode(0o700)
             .create(&bundle)
             .map_err(|error| path_error(&bundle, error))?;
-        let path = bundle.join(kind.file_name());
+        let path = bundle.join(file_name);
         let staging = bundle.join(".writing");
         let mut file = OpenOptions::new()
             .write(true)
@@ -180,7 +191,11 @@ impl SavedExport {
         })
     }
 
-    fn remove(&self) -> Result<(), String> {
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) fn remove(&self) -> Result<(), String> {
         let bundle = self.path.parent().expect("export is stored in a bundle");
         check_directories(bundle, false)?;
         let metadata =
@@ -331,7 +346,7 @@ pub fn panel() -> gtk::Box {
             }
             match SavedExport::create(&directory, *kind, content.clone()) {
                 Ok(export) => {
-                    status.set_text(&format!("Saved {}", export.path.display()));
+                    status.set_text(&format!("Saved {}", export.path().display()));
                     *saved.borrow_mut() = Some(export);
                     undo.set_sensitive(true);
                 }
@@ -392,7 +407,15 @@ pub(crate) fn application_ids(output: &str) -> BTreeSet<&str> {
 }
 
 pub(crate) async fn flatpak_query(arguments: &[&str]) -> Result<String, String> {
-    let argv: Vec<_> = std::iter::once("flatpak")
+    command_query("flatpak", "Flatpak", arguments).await
+}
+
+pub(crate) async fn command_query(
+    program: &str,
+    name: &str,
+    arguments: &[&str],
+) -> Result<String, String> {
+    let argv: Vec<_> = std::iter::once(program)
         .chain(arguments.iter().copied())
         .map(OsStr::new)
         .collect();
@@ -400,10 +423,10 @@ pub(crate) async fn flatpak_query(arguments: &[&str]) -> Result<String, String> 
         &argv,
         gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE,
     )
-    .map_err(|error| format!("Could not run Flatpak: {error}"))?;
+    .map_err(|error| format!("Could not run {name}: {error}"))?;
     let stdout = process
         .stdout_pipe()
-        .expect("Flatpak subprocess has a pipe");
+        .expect("subprocess configured with a pipe");
     let mut deadline = pin!(glib::timeout_future(QUERY_TIMEOUT));
     let mut read = pin!(async {
         let mut output = Vec::new();
@@ -411,27 +434,27 @@ pub(crate) async fn flatpak_query(arguments: &[&str]) -> Result<String, String> 
             let chunk = stdout
                 .read_bytes_future(4096, glib::Priority::DEFAULT)
                 .await
-                .map_err(|error| format!("Flatpak output could not be read: {error}"))?;
+                .map_err(|error| format!("{name} output could not be read: {error}"))?;
             if chunk.is_empty() {
                 break;
             }
             if output.len() + chunk.len() > QUERY_OUTPUT_LIMIT {
-                return Err("The Flatpak query returned too much output.".into());
+                return Err(format!("The {name} query returned too much output."));
             }
             output.extend_from_slice(chunk.as_ref());
         }
         process
             .wait_check_future()
             .await
-            .map_err(|error| format!("The Flatpak query failed: {error}"))?;
-        String::from_utf8(output).map_err(|_| "Flatpak returned non-UTF-8 output.".into())
+            .map_err(|error| format!("The {name} query failed: {error}"))?;
+        String::from_utf8(output).map_err(|_| format!("{name} returned non-UTF-8 output."))
     });
     let result = poll_fn(|context| {
         if let Poll::Ready(result) = read.as_mut().poll(context) {
             return Poll::Ready(result);
         }
         if deadline.as_mut().poll(context).is_ready() {
-            return Poll::Ready(Err("The Flatpak query timed out.".into()));
+            return Poll::Ready(Err(format!("The {name} query timed out.")));
         }
         Poll::Pending
     })
