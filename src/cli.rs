@@ -225,9 +225,7 @@ fn inspect(snapshot: &Snapshot, json: bool) -> String {
         let settings = settings::fields()
             .map(|field| {
                 let current = snapshot.current(field);
-                let gsettings = current
-                    .as_deref()
-                    .filter(|_| field.gsettings.is_some() && snapshot.available(field));
+                let gsettings = snapshot.gsettings_value(field);
                 format!(
                     concat!(
                         "{{\"id\":{},\"label\":{},\"available\":{},\"value\":{},",
@@ -238,7 +236,7 @@ fn inspect(snapshot: &Snapshot, json: bool) -> String {
                     snapshot.available(field),
                     json_optional(current.as_deref()),
                     json_string(&field.sources()),
-                    json_optional(gsettings),
+                    json_optional(gsettings.as_deref()),
                     json_optional(snapshot.file_value(field, 0).as_deref()),
                     json_optional(snapshot.file_value(field, 1).as_deref()),
                 )

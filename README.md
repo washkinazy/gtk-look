@@ -10,6 +10,10 @@ preserves unrelated keys and CSS, and offers **Undo last apply** during the
 session. Use **Stage sync** to copy an existing preference to its corresponding
 GTK files or **Stage resets** to clear selected overrides.
 
+- Use **Compare** to see GSettings, both toolkit files, and GTK 4’s current
+  values side by side. It flags disagreements and includes the portal’s color
+  preference. **Refresh** rereads the stored settings without dropping staged
+  changes in **Appearance**.
 - Adjust color preference, widget and icon themes, cursors, and fonts.
 - Open a separate GTK 4 window to preview a selected theme and cursor.
 - Expand **Typography**, **Desktop controls**, or **Sounds** for additional

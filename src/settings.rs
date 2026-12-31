@@ -509,10 +509,18 @@ impl Snapshot {
     }
 
     pub fn current(&self, field: &Field) -> Option<String> {
-        if let Some(setting) = self.settings.get(field.id) {
-            return Some(variant_text(&setting.effective));
-        }
-        (0..2).find_map(|toolkit| self.file_value(field, toolkit))
+        self.gsettings_value(field)
+            .or_else(|| (0..2).find_map(|toolkit| self.file_value(field, toolkit)))
+    }
+
+    pub fn gsettings_value(&self, field: &Field) -> Option<String> {
+        self.settings
+            .get(field.id)
+            .map(|setting| variant_text(&setting.effective))
+    }
+
+    pub fn file_problem(&self, toolkit: usize) -> Option<&str> {
+        self.files.get(toolkit)?.as_ref().err().map(String::as_str)
     }
 
     pub fn file_value(&self, field: &Field, toolkit: usize) -> Option<String> {

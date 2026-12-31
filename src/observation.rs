@@ -39,14 +39,9 @@ impl PortalSetting {
 
     fn display(self, value: &glib::Variant) -> Option<String> {
         match self {
-            Self::ColorScheme => Some(
-                match value.get::<u32>()? {
-                    1 => "Prefer dark",
-                    2 => "Prefer light",
-                    _ => "No preference",
-                }
-                .into(),
-            ),
+            Self::ColorScheme => {
+                color_preference(value).map(|value| crate::settings::color_label(value).to_owned())
+            }
             Self::Contrast => Some(
                 if value.get::<u32>()? == 1 {
                     "Prefer higher contrast"
@@ -77,19 +72,31 @@ impl PortalSetting {
     }
 }
 
+fn color_preference(value: &glib::Variant) -> Option<&'static str> {
+    Some(match value.get::<u32>()? {
+        1 => "prefer-dark",
+        2 => "prefer-light",
+        _ => "default",
+    })
+}
+
+type PortalUpdate = Box<dyn Fn(Option<&glib::Variant>)>;
+
 struct PortalRow {
     setting: PortalSetting,
-    label: glib::WeakRef<gtk::Label>,
+    update: PortalUpdate,
     received_signal: Cell<bool>,
 }
 
-impl PortalRow {
-    fn update(&self, value: Option<&glib::Variant>) {
-        if let Some(label) = self.label.upgrade() {
-            let display = value.and_then(|value| self.setting.display(value));
-            label.set_text(display.as_deref().unwrap_or("Unavailable"));
-        }
-    }
+pub fn watch_color_preference(widget: &gtk::Box, update: impl Fn(Option<&'static str>) + 'static) {
+    watch_portal(
+        widget,
+        vec![PortalRow {
+            setting: PortalSetting::ColorScheme,
+            update: Box::new(move |value| update(value.and_then(color_preference))),
+            received_signal: Cell::new(false),
+        }],
+    );
 }
 
 /// Exposes the color preference reported by the session's Settings portal.
@@ -179,9 +186,15 @@ fn diagnostic_row(name: &str, value: &str) -> (gtk::Box, gtk::Label) {
 }
 
 fn portal_row(setting: PortalSetting, label: &gtk::Label) -> PortalRow {
+    let label = label.downgrade();
     PortalRow {
         setting,
-        label: label.downgrade(),
+        update: Box::new(move |value| {
+            if let Some(label) = label.upgrade() {
+                let display = value.and_then(|value| setting.display(value));
+                label.set_text(display.as_deref().unwrap_or("Unavailable"));
+            }
+        }),
         received_signal: Cell::new(false),
     }
 }
@@ -214,7 +227,7 @@ fn watch_portal(widget: &gtk::Box, rows: Vec<PortalRow>) {
         deadline.destroy();
         let Ok(connection) = result else {
             for row in rows.iter() {
-                row.update(None);
+                (row.update)(None);
             }
             return;
         };
@@ -236,7 +249,7 @@ fn watch_portal(widget: &gtk::Box, rows: Vec<PortalRow>) {
                     && let Some(row) = live_rows.iter().find(|row| row.setting.key() == key)
                 {
                     row.received_signal.set(true);
-                    row.update(Some(&value));
+                    (row.update)(Some(&value));
                 }
             },
         );
@@ -263,7 +276,7 @@ fn watch_portal(widget: &gtk::Box, rows: Vec<PortalRow>) {
                     let value = appearance
                         .as_ref()
                         .and_then(|settings| settings.get(row.setting.key()));
-                    row.update(value);
+                    (row.update)(value);
                 }
             },
         );
