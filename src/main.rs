@@ -9,6 +9,7 @@ mod ini;
 mod niri_cursor;
 mod observation;
 mod profile;
+mod review;
 mod settings;
 mod sound;
 
@@ -67,11 +68,7 @@ fn show_window(app: &gtk::Application) {
         refresh_sources(&observed);
         comparison.refresh();
     });
-    pages.add_titled(
-        &settings_page(&[appearance]),
-        Some("appearance"),
-        "Appearance",
-    );
+    pages.add_titled(&appearance, Some("appearance"), "Appearance");
     pages.add_titled(&settings_page(&[compare_panel]), Some("compare"), "Compare");
     for ((id, label), source) in [
         ("gsettings", "GSettings"),
