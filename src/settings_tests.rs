@@ -4,9 +4,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const GTK3: &[u8] =
-    b"# Personal configuration\r\n[Settings]\r\ngtk-font-name = First 11\r\ncustom=keep\r\n";
+    b"# Personal configuration\r\n[Settings]\r\ngtk-font-name = First 11\r\ngtk-sound-theme-name=Do Not Change\r\ncustom=keep\r\n";
 const GTK4: &[u8] =
-    b"# Managed elsewhere\n[Settings]\ngtk-font-name=Second 12\n\n[Extra]\nvalue=keep\n";
+    b"# Managed elsewhere\n[Settings]\ngtk-font-name=Second 12\ngtk-enable-event-sounds=false\n\n[Extra]\nvalue=keep\n";
 
 struct Fixture {
     root: PathBuf,
@@ -133,11 +133,11 @@ fn apply_and_undo_synchronize_three_destinations_without_touching_custom_configu
     assert_eq!(independent.string("font-name"), "Sans 10");
     assert_eq!(
         fs::read(fixture.ini(3)).unwrap(),
-        b"# Personal configuration\r\n[Settings]\r\ngtk-font-name = Chosen 14\r\ncustom=keep\r\n"
+        b"# Personal configuration\r\n[Settings]\r\ngtk-font-name = Chosen 14\r\ngtk-sound-theme-name=Do Not Change\r\ncustom=keep\r\n"
     );
     assert_eq!(
         fs::read(fixture.ini(4)).unwrap(),
-        b"# Managed elsewhere\n[Settings]\ngtk-font-name=Chosen 14\n\n[Extra]\nvalue=keep\n"
+        b"# Managed elsewhere\n[Settings]\ngtk-font-name=Chosen 14\ngtk-enable-event-sounds=false\n\n[Extra]\nvalue=keep\n"
     );
     assert!(
         fixture

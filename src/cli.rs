@@ -191,16 +191,17 @@ fn execute(command: Command, options: &Options<'_>) -> Result<String, String> {
         Command::Profiles => unreachable!(),
         Command::Inspect => Ok(inspect(&snapshot, options.json)),
         Command::Apply | Command::Plan => {
-            let selection = if options.named {
+            let loaded = if options.named {
                 library.read(profile_name(options.positional[0])?)?
             } else {
                 profile::read(Path::new(options.positional[0]))?
             };
             change(
                 &snapshot,
-                &selection,
+                &loaded.entries,
                 command == Command::Apply,
                 options.json,
+                loaded.skipped_message(),
             )
         }
         Command::Reset => {
@@ -208,7 +209,7 @@ fn execute(command: Command, options: &Options<'_>) -> Result<String, String> {
                 .into_iter()
                 .map(|field| (field.id.to_owned(), Selection::Reset))
                 .collect();
-            change(&snapshot, &selection, options.apply, options.json)
+            change(&snapshot, &selection, options.apply, options.json, None)
         }
         Command::Save => {
             let requested = &options.positional[1..];
@@ -348,8 +349,10 @@ fn change(
     selection: &BTreeMap<String, Selection>,
     apply: bool,
     json: bool,
+    skipped: Option<String>,
 ) -> Result<String, String> {
-    let plan = snapshot.plan(selection)?;
+    let mut plan = snapshot.plan(selection)?;
+    plan.notes.extend(skipped);
     if apply {
         plan.apply()?;
     }

@@ -1,36 +1,22 @@
 # Swatch
 
-Swatch is a desktop appearance editor written in Rust and GTK 4 for Fedora
-and Wayland. It shows the shared preferences, the user GTK 3 and GTK 4
-`settings.ini` files, and the GTK 4 values Swatch receives.
+Swatch lets you choose and apply a desktop look on Fedora and Wayland.
+Pick a widget theme, color preference, icon theme, cursor and size, interface
+font, and text scaling. Preview your choices and click **Apply** to write the
+supported preferences to GSettings and both GTK 3 and GTK 4 user settings files.
 
-Stage changes in **Appearance** and open **Review changes…** to see each
-destination and its current and proposed values before applying. Swatch writes matching settings to GSettings and both GTK files,
-preserves unrelated keys and CSS, and offers **Undo last apply** during the
-session. Use **Stage sync** to copy an existing preference to its corresponding
-GTK files or **Stage resets** to clear selected overrides.
-
-- Use **Compare** to see GSettings, both toolkit files, and GTK 4’s current
-  values side by side. It flags disagreements and includes the portal’s color
-  preference. **Refresh** in Compare and **Refresh settings** in Appearance
-  reread the sources and update the plan while keeping staged edits. Review
-  the updated plan before applying. **Discard changes** clears the staged edits.
-- Adjust color preference, widget and icon themes, cursors, and fonts.
-- Open a GTK 3 or GTK 4 window to preview widgets, icons, cursors, and
-  fonts before applying changes. The GTK 3 preview and effective-settings
-  probes use the host GTK 3 runtime and Python GObject bindings (`gtk3` and
-  `python3-gobject` on Fedora). The GTK 3 view can also probe X11 when an
-  X11 display is available.
-- Expand **Typography**, **Desktop controls**, or **Sounds** for additional
-  settings. Play separate event,
-  input feedback, and error bell samples with `canberra-gtk-play`. Playback
-  uses the staged sound theme and reports when a sample is unavailable.
-- Use **Compatibility** to inspect session and portal settings, work with
-  per-app Flatpak theme overrides, and produce opt-in GTK 2, XSettings, and
-  XCursor export files. The Niri cursor panel compares GSettings, GTK 4,
-  and the XCursor environment Swatch inherited, and can preview and save
-  a KDL snippet for manual integration. Niri’s IPC does not expose the
-  active cursor theme or size.
+- **Details…** shows the exact keys and files for the staged look. Use **Undo
+  last apply** in the same session to restore the previous values. Swatch
+  preserves unrelated settings and CSS.
+- **Open GTK 4** and **Open GTK 3** show native widget, icon, cursor, and font
+  samples in separate windows. The GTK 3 preview and diagnostics use GTK 3
+  introspection and PyGObject (`gtk3` and `python3-gobject` on Fedora).
+- **More options** holds font rendering, desktop controls, profiles, and
+  explicit sync or reset. Older profiles load supported settings and report
+  retired sound settings they skipped.
+- The menu’s **Diagnostics** screen compares the configured sources and portal
+  preference. Compatibility tools there include per-app Flatpak overrides,
+  XSettings and XCursor exports, and a Niri cursor snippet.
 
 ## Local development with Podman
 
@@ -49,7 +35,7 @@ locked Cargo dependencies. Later invocations reuse the image layers and
 the Cargo caches. `just run` builds in the container and starts the resulting
 binary on the host, where it uses the host's GTK 4.10 or newer runtime and desktop settings.
 
-Launch Swatch from your graphical session. The GTK tabs read the `[Settings]`
+Launch Swatch from your graphical session. Under **Diagnostics**, the GTK tabs read the `[Settings]`
 section of `settings.ini` in GTK 3 and GTK 4's directories under
 `${XDG_CONFIG_HOME:-$HOME/.config}`. The values in these files can differ from
 what GTK uses in your desktop session. Use **Refresh** to take a fresh snapshot.
