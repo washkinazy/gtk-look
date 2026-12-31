@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/washkinazy/swatch/compare/v0.6.1...v0.7.0) (2026-12-31)
+
+
+### Features
+
+* expand widget, icon, and font previews ([#20](https://github.com/washkinazy/swatch/issues/20)) ([c08f19a](https://github.com/washkinazy/swatch/commit/c08f19ad434534e406d5fad9a67b31abe6888be7))
+
 ## [0.6.1](https://github.com/washkinazy/swatch/compare/v0.6.0...v0.6.1) (2026-12-31)
 
 
