@@ -1,13 +1,19 @@
 # Swatch
 
 Swatch lets you choose and apply a desktop look on Fedora and Wayland.
-Pick a widget theme, color preference, icon theme, cursor and size, interface
-font, and text scaling. Preview your choices and click **Apply** to write the
+Pick a widget theme, color preference, icon theme, cursor and size, fonts,
+and text scaling. Preview your choices and click **Apply** to write the
 supported preferences to GSettings and both GTK 3 and GTK 4 user settings files.
 
 - **Details…** shows the exact keys and files for the staged look. Use **Undo
   last apply** in the same session to restore the previous values. Swatch
   preserves unrelated settings and CSS.
+- **Look** keeps choices on the left and their previews on the right. The
+  widget samples, icon gallery, and cursor artwork sit beside the settings
+  they reflect. Hover over a cursor sample to see that pointer in use.
+  Interface, document, and monospace fonts each have a live sample. Sample
+  inputs leave staged settings alone. **Font rendering** holds antialiasing,
+  hinting, and subpixel settings.
 - **GTK 3** and **GTK 4** in the **Look** preview open native widget, icon,
   cursor, and font samples in separate windows. The GTK 3 preview and diagnostics use GTK 3
   introspection and PyGObject (`gtk3` and `python3-gobject` on Fedora).

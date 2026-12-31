@@ -251,7 +251,7 @@ pub fn panel() -> gtk::Box {
         directory.display()
     )));
     let kinds = ExportKind::ALL.map(|(_, name)| name);
-    let choices = gtk::DropDown::from_strings(&kinds);
+    let choices = crate::dropdown::new(&kinds, 20);
     let instructions = wrapped_label("");
     let preview = gtk::TextView::builder()
         .editable(false)

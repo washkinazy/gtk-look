@@ -25,6 +25,14 @@ pub struct Entry {
 }
 
 pub fn discover(kind: Kind) -> Vec<Entry> {
+    discover_from(kind, &theme_roots(kind), gtk::minor_version())
+}
+
+pub(crate) fn cursor_roots() -> Vec<PathBuf> {
+    theme_roots(Kind::Cursor)
+}
+
+fn theme_roots(kind: Kind) -> Vec<PathBuf> {
     let home = glib::home_dir();
     let user_data = glib::user_data_dir();
     let system_data = glib::system_data_dirs();
@@ -49,7 +57,7 @@ pub fn discover(kind: Kind) -> Vec<Entry> {
             })
             .collect();
     }
-    discover_from(kind, &roots, gtk::minor_version())
+    roots
 }
 
 fn discover_from(kind: Kind, roots: &[PathBuf], gtk4_minor: u32) -> Vec<Entry> {
@@ -212,7 +220,7 @@ fn describe_icon_or_cursor(id: &str, kind: Kind, paths: &[PathBuf]) -> Option<Ic
     })
 }
 
-fn index_list(index: &glib::KeyFile, key: &str) -> Vec<String> {
+pub(crate) fn index_list(index: &glib::KeyFile, key: &str) -> Vec<String> {
     index
         .string(ICON_GROUP, key)
         .ok()

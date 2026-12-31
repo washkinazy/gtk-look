@@ -1,11 +1,16 @@
 mod cli;
 mod comparison;
 mod compat;
+mod cursor_assets;
+mod cursor_preview;
 mod discovery;
+mod dropdown;
 mod editor;
 mod flatpak_override;
+mod font_preview;
 mod gtk3;
 mod ini;
+mod look_preview;
 mod niri_cursor;
 mod observation;
 mod profile;
@@ -132,8 +137,8 @@ fn show_window(app: &gtk::Application) {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Swatch")
-        .default_width(780)
-        .default_height(580)
+        .default_width(880)
+        .default_height(810)
         .child(&layout)
         .build();
     for page in ["look", "diagnostics"] {

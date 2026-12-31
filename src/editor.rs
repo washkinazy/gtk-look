@@ -5,14 +5,15 @@ use std::rc::Rc;
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
 
+use crate::cursor_preview::CursorPreview;
 use crate::discovery::{self, Kind};
+use crate::font_preview::FontSamples;
+use crate::look_preview::LookPreview;
 use crate::profile::{self, Library};
 use crate::review;
 use crate::settings::{self, Field, Input, Plan, Selection, Snapshot};
 
 type Entries = BTreeMap<String, Selection>;
-
-const PREVIEW_ICONS: [&str; 4] = ["folder", "document-open", "edit-copy", "user-trash"];
 
 pub struct Editor {
     tabs: [glib::WeakRef<gtk::Box>; 4],
@@ -91,10 +92,10 @@ struct Display {
     details: gtk::Button,
     apply: gtk::Button,
     discard: gtk::Button,
-    preview: gtk::Box,
-    sample: gtk::Label,
+    preview: LookPreview,
+    cursor_preview: CursorPreview,
+    font_samples: FontSamples,
     toolkit_notice: gtk::Label,
-    icons: [gtk::Image; PREVIEW_ICONS.len()],
 }
 
 impl Editor {
@@ -145,23 +146,8 @@ impl Editor {
         review_actions.append(&apply);
         footer.append(&review_actions);
         footer.append(&status);
-        let preview = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(18)
-            .css_classes(["swatch-preview"])
-            .build();
-        let icons = PREVIEW_ICONS.map(|name| {
-            let image = gtk::Image::from_icon_name(name);
-            image.set_pixel_size(32);
-            image
-        });
-        let icon_row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-        for image in &icons {
-            icon_row.append(image);
-        }
-        let sample = paragraph("The quick brown fox jumps over the lazy dog.");
-        preview.append(&sample);
-        preview.append(&icon_row);
+        let preview_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let preview = LookPreview::new(Some(&preview_actions));
         let toolkit_notice = paragraph("");
         toolkit_notice.add_css_class("dim-label");
         toolkit_notice.set_visible(false);
@@ -172,48 +158,31 @@ impl Editor {
             details: details.clone(),
             apply: apply.clone(),
             discard: discard.clone(),
-            preview: preview.clone(),
-            sample,
+            preview,
+            cursor_preview: CursorPreview::new(),
+            font_samples: FontSamples::new(),
             toolkit_notice: toolkit_notice.clone(),
-            icons,
         });
-        let look = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(24)
+        let look = gtk::Grid::builder()
+            .column_homogeneous(true)
+            .column_spacing(20)
+            .row_spacing(8)
             .build();
-        let pickers = gtk::Box::builder()
+        let themes = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(12)
-            .hexpand(true)
+            .homogeneous(true)
+            .spacing(8)
+            .css_classes(["swatch-preview-surface"])
             .build();
-        let themes = control_list();
-        for id in [
-            "gtk-theme",
-            "color-scheme",
-            "icon-theme",
-            "cursor-theme",
-            "cursor-size",
-        ] {
+        for id in ["gtk-theme", "color-scheme"] {
             let field = settings::find_field(id).expect("look field");
-            append_control(&themes, &self.control(field, &display, false));
+            themes.append(&self.control(field, &display, false));
         }
-        pickers.append(&themes);
-        let fonts = control_list();
-        for id in ["font-name", "text-scaling-factor"] {
-            let field = settings::find_field(id).expect("look font field");
-            append_control(&fonts, &self.control(field, &display, false));
-        }
-        pickers.append(&fonts);
-        look.append(&pickers);
+        look.attach(&heading("Look settings"), 0, 0, 1, 1);
+        look.attach(&heading("Widgets"), 1, 0, 1, 1);
+        look.attach(&themes, 0, 1, 1, 1);
+        look.attach(&display.preview.widgets, 1, 1, 1, 1);
 
-        let preview_section = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(10)
-            .width_request(235)
-            .build();
-        preview_section.append(&heading("Preview"));
-        preview_section.append(&preview);
-        let preview_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let gtk4_preview = gtk::Button::with_label("GTK 4");
         let editor = self.clone();
         let status = display.status.downgrade();
@@ -256,24 +225,58 @@ impl Editor {
         });
         preview_actions.append(&preview_button);
         preview_actions.append(&gtk4_preview);
-        preview_section.append(&preview_actions);
-        preview_section.append(&toolkit_notice);
-        look.append(&preview_section);
+        display.preview.widgets.append(&toolkit_notice);
+
+        let icon_theme = settings::find_field("icon-theme").expect("icon theme field");
+        let icons = self.control(icon_theme, &display, false);
+        icons.add_css_class("swatch-preview-surface");
+        icons.set_valign(gtk::Align::Start);
+        look.attach(&heading("Icons"), 0, 2, 1, 1);
+        look.attach(&heading("Icon preview"), 1, 2, 1, 1);
+        look.attach(&icons, 0, 3, 1, 1);
+        look.attach(&display.preview.gallery, 1, 3, 1, 1);
+
+        let cursor = control_list();
+        for id in ["cursor-theme", "cursor-size"] {
+            let field = settings::find_field(id).expect("cursor field");
+            append_control(&cursor, &self.control(field, &display, false));
+        }
+        cursor.set_valign(gtk::Align::Start);
+        look.attach(&heading("Cursor"), 0, 4, 1, 1);
+        look.attach(&heading("Cursor preview"), 1, 4, 1, 1);
+        look.attach(&cursor, 0, 5, 1, 1);
+        look.attach(&display.cursor_preview.widget, 1, 5, 1, 1);
+
+        look.attach(&heading("Fonts"), 0, 6, 1, 1);
+        look.attach(&heading("Font previews"), 1, 6, 1, 1);
+        let font_pickers = ["font-name", "document-font-name", "monospace-font-name"].map(|id| {
+            let field = settings::find_field(id).expect("font field");
+            self.control(field, &display, false)
+        });
+        display.font_samples.attach(&look, 7, font_pickers);
+        let scale = settings::find_field("text-scaling-factor").expect("text scaling field");
+        let scale = self.control(scale, &display, false);
+        scale.add_css_class("swatch-preview-surface");
+        scale.add_css_class("swatch-font-row");
+        look.attach(&scale, 0, 10, 1, 1);
         look_page.append(&look);
 
-        for (page, fields) in [
-            (&font_page, settings::TYPOGRAPHY),
-            (&desktop_page, settings::CONTROLS),
-        ] {
-            let rows = control_list();
-            for field in fields
-                .iter()
-                .filter(|field| field.id != "text-scaling-factor")
-            {
-                append_control(&rows, &self.control(field, &display, true));
-            }
-            page.append(&rows);
+        let rendering = control_list();
+        for field in settings::TYPOGRAPHY.iter().filter(|field| {
+            !matches!(
+                field.id,
+                "document-font-name" | "monospace-font-name" | "text-scaling-factor"
+            )
+        }) {
+            append_control(&rendering, &self.control(field, &display, true));
         }
+        font_page.append(&rendering);
+
+        let desktop = control_list();
+        for field in settings::CONTROLS {
+            append_control(&desktop, &self.control(field, &display, true));
+        }
+        desktop_page.append(&desktop);
         profiles_page.append(&self.profile_panel(&display));
 
         let editor = self.clone();
@@ -391,6 +394,11 @@ impl Editor {
             description.append(&sources);
         }
         row.append(&description);
+        row.append(&self.field_input(field, display));
+        row
+    }
+
+    fn field_input(self: &Rc<Self>, field: &'static Field, display: &Rc<Display>) -> gtk::Widget {
         let current = self.current(field);
         let enabled = self.snapshot.borrow().available(field);
         let input: gtk::Widget = if !enabled {
@@ -542,8 +550,7 @@ impl Editor {
             }
         };
         input.update_property(&[gtk::accessible::Property::Label(field.label)]);
-        row.append(&input);
-        row
+        input
     }
 
     fn dropdown(
@@ -555,7 +562,11 @@ impl Editor {
         display: &Rc<Display>,
     ) -> gtk::DropDown {
         let titles: Vec<_> = labels.iter().map(String::as_str).collect();
-        let control = gtk::DropDown::from_strings(&titles);
+        let width = match field.id {
+            "gtk-theme" | "icon-theme" | "cursor-theme" => 24,
+            _ => 16,
+        };
+        let control = crate::dropdown::new(&titles, width);
         let selected = values
             .iter()
             .position(|value| Some(value.as_str()) == current);
@@ -628,45 +639,28 @@ impl Editor {
         display.toolkit_notice.set_text(notice);
         display.toolkit_notice.set_visible(!notice.is_empty());
 
-        let color = self.current(&settings::COLOR);
-        for class in ["swatch-dark", "swatch-light"] {
-            display.preview.remove_css_class(class);
-        }
-        match color.as_deref() {
-            Some("prefer-dark") => display.preview.add_css_class("swatch-dark"),
-            Some("prefer-light") => display.preview.add_css_class("swatch-light"),
-            _ => (),
-        }
-        let attrs = pango::AttrList::new();
-        if let Some(font) = settings::find_field("font-name").and_then(|field| self.current(field))
-        {
-            attrs.insert(pango::AttrFontDesc::new(
-                &pango::FontDescription::from_string(&font),
-            ));
-        }
-        if let Some(scale) = settings::find_field("text-scaling-factor")
-            .and_then(|field| self.current(field))
-            .and_then(|scale| scale.parse::<f64>().ok())
-        {
-            attrs.insert(pango::AttrFloat::new_scale(scale));
-        }
-        display.sample.set_attributes(Some(&attrs));
-        let theme = gtk::IconTheme::new();
-        if let Some(name) = settings::find_field("icon-theme").and_then(|field| self.current(field))
-        {
-            theme.set_theme_name(Some(&name));
-        }
-        for (image, name) in display.icons.iter().zip(PREVIEW_ICONS) {
-            let icon = theme.lookup_icon(
-                name,
-                &[],
-                32,
-                image.scale_factor(),
-                gtk::TextDirection::None,
-                gtk::IconLookupFlags::empty(),
-            );
-            image.set_paintable(Some(&icon));
-        }
+        let current = |id| settings::find_field(id).and_then(|field| self.current(field));
+        let scale = current("text-scaling-factor")
+            .and_then(|scale| scale.parse().ok())
+            .unwrap_or(1.0);
+        display.preview.update(
+            current("icon-theme").as_deref(),
+            self.current(&settings::COLOR).as_deref(),
+            current("font-name").as_deref(),
+            scale,
+        );
+        display.cursor_preview.update(
+            current("cursor-theme").as_deref(),
+            current("cursor-size").and_then(|size| size.parse().ok()),
+        );
+        display.font_samples.update(
+            [
+                current("font-name").as_deref(),
+                current("document-font-name").as_deref(),
+                current("monospace-font-name").as_deref(),
+            ],
+            scale,
+        );
     }
 
     fn open_preview(&self) -> Result<(), String> {
@@ -793,7 +787,7 @@ impl Editor {
         actions.append(&import);
         panel.append(&actions);
 
-        let profiles = gtk::DropDown::from_strings(&[]);
+        let profiles = crate::dropdown::new(&[], 22);
         profiles.set_hexpand(true);
         let stage = gtk::Button::with_label("Stage selected profile");
         let export = gtk::Button::with_label("Export selected profile");
@@ -1097,9 +1091,10 @@ pub fn install_preview_css() {
     };
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
-        ".swatch-preview { padding: 16px; border: 1px solid alpha(currentColor, 0.25); border-radius: 8px; }
-         .swatch-preview.swatch-dark { background: #24262a; color: #f3f3f3; }
-         .swatch-preview.swatch-light { background: #f5f5f5; color: #202124; }
+        ".swatch-preview-surface { padding: 12px; border: 1px solid alpha(currentColor, 0.22); border-radius: 8px; background: alpha(currentColor, 0.045); }
+         .swatch-font-row { padding: 7px 12px; }
+         .swatch-preview-surface.swatch-dark { background: #24262a; color: #f3f3f3; }
+         .swatch-preview-surface.swatch-light { background: #f5f5f5; color: #202124; }
          .swatch-review-grid { padding: 12px; border-radius: 8px; background: alpha(currentColor, 0.06); }",
     );
     gtk::style_context_add_provider_for_display(
@@ -1167,22 +1162,12 @@ pub fn preview_window(args: &[String]) -> glib::ExitCode {
         content.append(&paragraph(
             "Hover over the controls to see their cursor shapes.",
         ));
-        let icons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        for name in PREVIEW_ICONS {
-            let icon = gtk::Image::from_icon_name(name);
-            icon.set_pixel_size(32);
-            icons.append(&icon);
-        }
-        content.append(&icons);
-        content.append(&gtk::Entry::builder().text("Edit this sample text").build());
-        content.append(&gtk::Button::with_label("Sample button"));
-        content.append(&gtk::CheckButton::with_label("Sample check button"));
-        content.append(&gtk::Scale::with_range(
-            gtk::Orientation::Horizontal,
-            0.0,
-            100.0,
-            1.0,
-        ));
+        install_preview_css();
+        let preview = LookPreview::new(None);
+        preview.update(None, None, None, 1.0);
+        content.append(&preview.widgets);
+        content.append(&heading("Icons"));
+        content.append(&preview.gallery);
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title("Swatch GTK 4 Preview")

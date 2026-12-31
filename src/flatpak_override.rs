@@ -192,7 +192,7 @@ pub fn panel() -> gtk::Box {
 
     let chooser = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let scan = gtk::Button::with_label("List installed Flatpak apps");
-    let apps = gtk::DropDown::from_strings(&[]);
+    let apps = crate::dropdown::new(&[], 28);
     apps.set_hexpand(true);
     chooser.append(&scan);
     chooser.append(&apps);
