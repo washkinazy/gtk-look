@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -21,7 +20,7 @@ pub fn summary(changes: &[DestinationChange]) -> String {
     format!("{count} {writes} across {} {targets}", destinations.len())
 }
 
-pub fn show(parent: &gtk::Window, plan: Plan, applied: impl Fn(Plan) + 'static) {
+pub fn show(parent: &gtk::Window, plan: &Plan) {
     let details = plan.details();
     let dialog = gtk::Window::builder()
         .title("Review changes")
@@ -110,46 +109,19 @@ pub fn show(parent: &gtk::Window, plan: Plan, applied: impl Fn(Plan) + 'static) 
     content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
 
     let footer = panel(8, 16);
-    let status = text("");
-    status.set_accessible_role(gtk::AccessibleRole::Status);
-    status.set_visible(false);
-    footer.append(&status);
-    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    actions.set_halign(gtk::Align::End);
-    let back = gtk::Button::with_label("Back to editing");
-    let apply = gtk::Button::with_label("Apply changes");
-    apply.add_css_class("suggested-action");
-    actions.append(&back);
-    actions.append(&apply);
-    footer.append(&actions);
+    let close = gtk::Button::with_label("Back to editing");
+    close.set_halign(gtk::Align::End);
+    footer.append(&close);
     content.append(&footer);
     dialog.set_child(Some(&content));
 
     let window = dialog.downgrade();
-    back.connect_clicked(move |_| {
+    close.connect_clicked(move |_| {
         if let Some(window) = window.upgrade() {
             window.close();
         }
     });
-    let window = dialog.downgrade();
-    let plan = RefCell::new(Some(plan));
-    apply.connect_clicked(move |_| {
-        let (Some(window), Some(reviewed)) = (window.upgrade(), plan.take()) else {
-            return;
-        };
-        match reviewed.apply() {
-            Ok(()) => {
-                window.close();
-                applied(reviewed);
-            }
-            Err(error) => {
-                status.set_text(&error);
-                status.set_visible(true);
-                plan.replace(Some(reviewed));
-            }
-        }
-    });
-    GtkWindowExt::set_focus(&dialog, Some(&back));
+    GtkWindowExt::set_focus(&dialog, Some(&close));
     dialog.present();
 }
 

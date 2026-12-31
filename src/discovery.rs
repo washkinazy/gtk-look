@@ -6,14 +6,12 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 const ICON_GROUP: &str = "Icon Theme";
-const SOUND_GROUP: &str = "Sound Theme";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
     Theme,
     Icon,
     Cursor,
-    Sound,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -33,7 +31,6 @@ pub fn discover(kind: Kind) -> Vec<Entry> {
     let (directory, legacy) = match kind {
         Kind::Theme => ("themes", Some(".themes")),
         Kind::Icon | Kind::Cursor => ("icons", Some(".icons")),
-        Kind::Sound => ("sounds", None),
     };
     let mut roots = vec![user_data.join(directory)];
     roots.extend(legacy.map(|directory| home.join(directory)));
@@ -79,10 +76,6 @@ fn discover_from(kind: Kind, roots: &[PathBuf], gtk4_minor: u32) -> Vec<Entry> {
             .filter_map(|(id, locations)| widget_theme(id, &locations, gtk4_minor))
             .collect(),
         Kind::Icon | Kind::Cursor => icon_or_cursor_themes(kind, &locations),
-        Kind::Sound => locations
-            .into_iter()
-            .filter_map(|(id, locations)| sound_theme(id, &locations))
-            .collect(),
     };
     entries.sort_by_cached_key(|entry| (entry.name.to_lowercase(), entry.id.clone()));
     entries
@@ -104,26 +97,6 @@ fn widget_theme(id: String, locations: &[PathBuf], gtk4_minor: u32) -> Option<En
         path,
         gtk3: gtk3.is_some(),
         gtk4: gtk4.is_some(),
-    })
-}
-
-fn sound_theme(id: String, locations: &[PathBuf]) -> Option<Entry> {
-    // Metadata comes from the first matching index. A hidden user theme can
-    // intentionally hide a system theme with the same ID.
-    let (path, index) = locations.iter().find_map(|path| {
-        let index = read_index(path)?;
-        index.has_group(SOUND_GROUP).then_some((path, index))
-    })?;
-    if index.boolean(SOUND_GROUP, "Hidden").unwrap_or(false) {
-        return None;
-    }
-    let name = display_name(&index, SOUND_GROUP).unwrap_or_else(|| id.clone());
-    Some(Entry {
-        id,
-        name,
-        path: path.clone(),
-        gtk3: true,
-        gtk4: true,
     })
 }
 
@@ -423,41 +396,6 @@ mod tests {
         );
         assert_eq!(icons[1].name, "User naming");
         assert_eq!(icons[1].path, fixture.0.join("user/Split"));
-    }
-
-    #[test]
-    fn sound_themes_prefer_user_metadata_and_omit_hidden_or_unindexed_entries() {
-        let fixture = Fixture::new();
-        fixture.write(
-            "user/bell/index.theme",
-            b"[Sound Theme]\nName=Quiet bells\n",
-        );
-        fixture.write(
-            "system/bell/index.theme",
-            b"[Sound Theme]\nName=System bells\n",
-        );
-        fixture.write("user/hidden/index.theme", b"[Sound Theme]\nHidden=true\n");
-        fixture.write(
-            "system/hidden/index.theme",
-            b"[Sound Theme]\nName=Hidden by user\n",
-        );
-        fixture.write("system/missing-index/README", b"No theme metadata");
-        fixture.write("user/other/index.theme", b"[Icon Theme]\nName=Icon theme\n");
-        fixture.write(
-            "system/freedesktop/index.theme",
-            b"[Sound Theme]\nName=Default\nDirectories=stereo\n",
-        );
-
-        let themes = discover_from(Kind::Sound, &fixture.roots(), 0);
-        assert_eq!(
-            themes
-                .iter()
-                .map(|entry| entry.id.as_str())
-                .collect::<Vec<_>>(),
-            ["freedesktop", "bell"]
-        );
-        assert_eq!(themes[1].name, "Quiet bells");
-        assert_eq!(themes[1].path, fixture.0.join("user/bell"));
     }
 
     #[test]

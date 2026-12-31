@@ -11,7 +11,6 @@ mod observation;
 mod profile;
 mod review;
 mod settings;
-mod sound;
 
 use gtk::{gio, glib, prelude::*};
 
@@ -68,7 +67,6 @@ fn show_window(app: &gtk::Application) {
         refresh_sources(&observed);
         comparison.refresh();
     });
-    pages.add_titled(&appearance, Some("appearance"), "Appearance");
     pages.add_titled(&settings_page(&[compare_panel]), Some("compare"), "Compare");
     for ((id, label), source) in [
         ("gsettings", "GSettings"),
@@ -91,15 +89,59 @@ fn show_window(app: &gtk::Application) {
         "Compatibility",
     );
 
-    let switcher = gtk::StackSwitcher::builder().stack(&pages).build();
-    let header = gtk::HeaderBar::builder().title_widget(&switcher).build();
+    let switcher = gtk::StackSwitcher::builder()
+        .stack(&pages)
+        .halign(gtk::Align::Center)
+        .build();
+    let diagnostic_bar = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(12)
+        .margin_top(12)
+        .margin_start(16)
+        .margin_end(16)
+        .build();
+    let back = gtk::Button::builder()
+        .label("Back to Look")
+        .action_name("win.look")
+        .build();
+    diagnostic_bar.append(&back);
+    switcher.set_hexpand(true);
+    diagnostic_bar.append(&switcher);
+    let diagnostics = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    diagnostics.append(&diagnostic_bar);
+    pages.set_vexpand(true);
+    diagnostics.append(&pages);
+
+    let layout = gtk::Stack::builder()
+        .hhomogeneous(false)
+        .vhomogeneous(false)
+        .build();
+    layout.add_named(&appearance, Some("look"));
+    layout.add_named(&diagnostics, Some("diagnostics"));
+    let menu = gio::Menu::new();
+    menu.append(Some("Refresh settings"), Some("win.refresh-settings"));
+    menu.append(Some("Diagnostics"), Some("win.diagnostics"));
+    let tools = gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .tooltip_text("Swatch menu")
+        .menu_model(&menu)
+        .build();
+    tools.update_property(&[gtk::accessible::Property::Label("Swatch menu")]);
+    let header = gtk::HeaderBar::new();
+    header.pack_end(&tools);
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Swatch")
-        .default_width(790)
-        .default_height(740)
-        .child(&pages)
+        .default_width(780)
+        .default_height(580)
+        .child(&layout)
         .build();
+    for page in ["look", "diagnostics"] {
+        let action = gio::SimpleAction::new(page, None);
+        let layout = layout.clone();
+        action.connect_activate(move |_, _| layout.set_visible_child_name(page));
+        window.add_action(&action);
+    }
     let refresh = gio::SimpleAction::new("refresh-settings", None);
     refresh.connect_activate(move |_, _| editor.reload_settings());
     window.add_action(&refresh);

@@ -99,13 +99,6 @@ pub fn watch_color_preference(widget: &gtk::Box, update: impl Fn(Option<&'static
     );
 }
 
-/// Exposes the color preference reported by the session's Settings portal.
-pub fn portal_color_row() -> gtk::Box {
-    let (row, value) = diagnostic_row(PortalSetting::ColorScheme.label(), "Reading…");
-    watch_portal(&row, vec![portal_row(PortalSetting::ColorScheme, &value)]);
-    row
-}
-
 /// Shows observed session and portal settings without modifying the desktop.
 pub fn compatibility_panel() -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);

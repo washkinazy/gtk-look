@@ -10,7 +10,6 @@ use gtk::{gio, glib};
 use crate::ini::IniSnapshot;
 
 const INTERFACE: &str = "org.gnome.desktop.interface";
-const SOUND: &str = "org.gnome.desktop.sound";
 const WINDOW: &str = "org.gnome.desktop.wm.preferences";
 
 #[derive(Clone, Copy, Debug)]
@@ -249,47 +248,11 @@ pub const CONTROLS: &[Field] = &[
     ),
 ];
 
-pub const SOUNDS: &[Field] = &[
-    field!(
-        "sound-theme",
-        "Sound theme",
-        Input::Text,
-        Some((SOUND, "theme-name")),
-        Some("gtk-sound-theme-name"),
-        Some("gtk-sound-theme-name")
-    ),
-    field!(
-        "event-sounds",
-        "Event sounds",
-        Input::Boolean,
-        Some((SOUND, "event-sounds")),
-        Some("gtk-enable-event-sounds"),
-        Some("gtk-enable-event-sounds")
-    ),
-    field!(
-        "input-feedback-sounds",
-        "Input feedback sounds",
-        Input::Boolean,
-        Some((SOUND, "input-feedback-sounds")),
-        Some("gtk-enable-input-feedback-sounds"),
-        Some("gtk-enable-input-feedback-sounds")
-    ),
-    field!(
-        "audible-bell",
-        "Window system bell",
-        Input::Boolean,
-        Some((WINDOW, "audible-bell")),
-        None,
-        None
-    ),
-];
-
 pub fn fields() -> impl Iterator<Item = &'static Field> {
     std::iter::once(&COLOR)
         .chain(APPEARANCE)
         .chain(TYPOGRAPHY)
         .chain(CONTROLS)
-        .chain(SOUNDS)
 }
 
 pub fn find_field(id: &str) -> Option<&'static Field> {
@@ -558,7 +521,6 @@ impl Snapshot {
             "gtk-theme" => (Kind::Theme, &["Adwaita", "Default", "HighContrast"]),
             "icon-theme" => (Kind::Icon, &["Adwaita", "hicolor"]),
             "cursor-theme" => (Kind::Cursor, &["default", "Adwaita"]),
-            "sound-theme" => (Kind::Sound, &["freedesktop"]),
             _ => return Ok(()),
         };
         if matches!(value, "." | "..") || value.contains(['/', '\\']) {
@@ -680,7 +642,7 @@ impl Snapshot {
                     }
                     if field.id == "font-antialiasing" {
                         notes.push(
-                            "Subpixel order is a separate preference under Typography.".into(),
+                            "Subpixel order is a separate preference under Font rendering.".into(),
                         );
                     }
                 }

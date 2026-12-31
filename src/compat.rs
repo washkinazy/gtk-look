@@ -25,21 +25,18 @@ static EXPORT_NUMBER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy)]
 enum ExportKind {
-    Gtk2,
     XSettings,
     XCursor,
 }
 
 impl ExportKind {
-    const ALL: [(Self, &'static str); 3] = [
-        (Self::Gtk2, "GTK 2 resources"),
+    const ALL: [(Self, &'static str); 2] = [
         (Self::XSettings, "XSettings daemon configuration"),
         (Self::XCursor, "Default XCursor theme"),
     ];
 
     fn file_name(self) -> &'static str {
         match self {
-            Self::Gtk2 => "gtkrc-2.0",
             Self::XSettings => "xsettingsd.conf",
             Self::XCursor => "index.theme",
         }
@@ -47,7 +44,6 @@ impl ExportKind {
 
     fn instructions(self) -> &'static str {
         match self {
-            Self::Gtk2 => "To use this export, add it as an include in your GTK 2 gtkrc.",
             Self::XSettings => {
                 "To use this export, pass the file to xsettingsd with its --config option."
             }
@@ -76,34 +72,22 @@ impl ExportKind {
         }
 
         let names = [
-            ("gtk-theme", "gtk-theme-name", "Net/ThemeName"),
-            ("icon-theme", "gtk-icon-theme-name", "Net/IconThemeName"),
-            (
-                "cursor-theme",
-                "gtk-cursor-theme-name",
-                "Gtk/CursorThemeName",
-            ),
-            ("font-name", "gtk-font-name", "Gtk/FontName"),
+            ("gtk-theme", "Net/ThemeName"),
+            ("icon-theme", "Net/IconThemeName"),
+            ("cursor-theme", "Gtk/CursorThemeName"),
+            ("font-name", "Gtk/FontName"),
         ];
-        let gtk2 = matches!(self, Self::Gtk2);
-        let separator = if gtk2 { "=" } else { " " };
-        for (field, gtk_key, xsettings_key) in names {
+        for (field, key) in names {
             let Some(value) = get(field).filter(|value| !value.is_empty()) else {
                 continue;
             };
             let value = quoted_setting(&value).map_err(|error| format!("{field}: {error}"))?;
-            let key = if gtk2 { gtk_key } else { xsettings_key };
-            output.push_str(&format!("{key}{separator}{value}\n"));
+            output.push_str(&format!("{key} {value}\n"));
         }
 
         if let Some(size) = get("cursor-size") {
             let size = size.parse::<u32>().map_err(|_| "Invalid cursor size.")?;
-            let key = if gtk2 {
-                "gtk-cursor-theme-size"
-            } else {
-                "Gtk/CursorThemeSize"
-            };
-            output.push_str(&format!("{key}{separator}{size}\n"));
+            output.push_str(&format!("Gtk/CursorThemeSize {size}\n"));
         }
         if output == EXPORT_HEADER {
             return Err("No supported settings are available to export.".into());
@@ -476,9 +460,6 @@ mod tests {
             "cursor-size" => Some("36".into()),
             _ => None,
         };
-        let gtk = ExportKind::Gtk2.render(get).unwrap();
-        assert!(gtk.contains(r#"gtk-font-name="A \"font\"\\Name 11""#));
-        assert!(gtk.contains("gtk-cursor-theme-size=36"));
         let xsettings = ExportKind::XSettings.render(get).unwrap();
         assert!(xsettings.contains(r#"Gtk/FontName "A \"font\"\\Name 11""#));
         assert!(xsettings.contains("Gtk/CursorThemeSize 36"));
@@ -506,12 +487,14 @@ mod tests {
             std::process::id(),
             EXPORT_NUMBER.fetch_add(1, Ordering::Relaxed)
         ));
-        let edited = SavedExport::create(&directory, ExportKind::Gtk2, "first".into()).unwrap();
+        let edited =
+            SavedExport::create(&directory, ExportKind::XSettings, "first".into()).unwrap();
         fs::write(&edited.path, "second").unwrap();
         assert!(edited.remove().is_err());
         assert_eq!(fs::read_to_string(&edited.path).unwrap(), "second");
 
-        let unchanged = SavedExport::create(&directory, ExportKind::Gtk2, "third".into()).unwrap();
+        let unchanged =
+            SavedExport::create(&directory, ExportKind::XCursor, "third".into()).unwrap();
         unchanged.remove().unwrap();
         assert!(!unchanged.path.exists());
         assert!(edited.path.exists());

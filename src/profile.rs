@@ -4,7 +4,7 @@
 //! are literal, with no quoting, escaping, or inline comment interpretation.
 
 use crate::settings::{Selection, find_field};
-use std::collections::{BTreeMap, HashSet, btree_map::Entry};
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -13,8 +13,27 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub type Entries = BTreeMap<String, Selection>;
 
+#[derive(Debug)]
+pub struct LoadedProfile {
+    pub entries: Entries,
+    pub skipped: Vec<String>,
+}
+
+impl LoadedProfile {
+    pub fn skipped_message(&self) -> Option<String> {
+        (!self.skipped.is_empty())
+            .then(|| format!("Skipped retired settings: {}.", self.skipped.join(", ")))
+    }
+}
+
 const MAX_BYTES: usize = 64 * 1024;
 const VERSION: &str = "1";
+const RETIRED_SETTINGS: &[&str] = &[
+    "sound-theme",
+    "event-sounds",
+    "input-feedback-sounds",
+    "audible-bell",
+];
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 enum Group {
@@ -23,7 +42,7 @@ enum Group {
     Reset,
 }
 
-pub fn read(path: &Path) -> Result<Entries, String> {
+pub fn read(path: &Path) -> Result<LoadedProfile, String> {
     let read_file = || -> io::Result<Vec<u8>> {
         if !fs::symlink_metadata(path)?.is_file() {
             return Err(io::Error::new(
@@ -105,7 +124,7 @@ impl Library {
         Ok(names)
     }
 
-    pub fn read(&self, name: &str) -> Result<Entries, String> {
+    pub fn read(&self, name: &str) -> Result<LoadedProfile, String> {
         let file = self.path(name)?;
         self.check_directory()?;
         read(&file)
@@ -157,11 +176,13 @@ fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn decode(text: &str) -> Result<Entries, String> {
+fn decode(text: &str) -> Result<LoadedProfile, String> {
     let mut group = None;
     let mut groups = HashSet::new();
     let mut version = None;
+    let mut keys = HashSet::new();
     let mut entries = Entries::new();
+    let mut skipped = Vec::new();
     for (number, line) in text.lines().enumerate() {
         let invalid = |error: &str| format!("line {}: {error}", number + 1);
         let trimmed = line.trim();
@@ -193,6 +214,17 @@ fn decode(text: &str) -> Result<Entries, String> {
             continue;
         }
 
+        if !keys.insert(key) {
+            return Err(invalid(&format!("repeated setting: {key}")));
+        }
+        if RETIRED_SETTINGS.contains(&key) {
+            if group == Group::Reset && value.trim() != "true" {
+                return Err(invalid("reset entries must equal true"));
+            }
+            skipped.push(key.to_owned());
+            continue;
+        }
+
         let field = find_field(key).ok_or_else(|| invalid(&format!("unknown setting: {key:?}")))?;
         let selection = match group {
             Group::Settings => {
@@ -203,15 +235,10 @@ fn decode(text: &str) -> Result<Entries, String> {
             Group::Reset => return Err(invalid("reset entries must equal true")),
             Group::Profile => unreachable!("handled the profile header"),
         };
-        match entries.entry(key.to_owned()) {
-            Entry::Vacant(entry) => {
-                entry.insert(selection);
-            }
-            Entry::Occupied(_) => return Err(invalid(&format!("repeated setting: {key}"))),
-        }
+        entries.insert(key.to_owned(), selection);
     }
     match version {
-        Some(VERSION) => Ok(entries),
+        Some(VERSION) => Ok(LoadedProfile { entries, skipped }),
         Some(version) => Err(format!("unsupported profile version {version:?}")),
         None => Err("missing profile version".into()),
     }
@@ -321,7 +348,7 @@ mod tests {
             ),
         ]);
         write(&path, &entries).unwrap();
-        assert_eq!(read(&path).unwrap(), entries);
+        assert_eq!(read(&path).unwrap().entries, entries);
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
@@ -365,6 +392,45 @@ mod tests {
         ] {
             assert!(decode(profile).unwrap_err().contains(expected), "{profile}");
         }
+    }
+
+    #[test]
+    fn older_profiles_report_retired_sound_settings_without_loading_them() {
+        let loaded = decode(concat!(
+            "[Profile]\nversion=1\n",
+            "[Settings]\nfont-name=Sans 13\nsound-theme=freedesktop\nevent-sounds=true\n",
+            "[Reset]\ncursor-size=true\ninput-feedback-sounds=true\naudible-bell=true\n",
+        ))
+        .unwrap();
+        assert_eq!(
+            loaded.entries,
+            Entries::from([
+                ("font-name".into(), Selection::Set("Sans 13".into())),
+                ("cursor-size".into(), Selection::Reset),
+            ])
+        );
+        assert_eq!(
+            loaded.skipped,
+            [
+                "sound-theme",
+                "event-sounds",
+                "input-feedback-sounds",
+                "audible-bell"
+            ]
+        );
+        assert_eq!(
+            loaded.skipped_message().as_deref(),
+            Some(
+                "Skipped retired settings: sound-theme, event-sounds, input-feedback-sounds, audible-bell."
+            )
+        );
+        assert!(
+            decode(
+                "[Profile]\nversion=1\n[Settings]\nevent-sounds=true\n[Reset]\nevent-sounds=true\n"
+            )
+            .unwrap_err()
+            .contains("repeated setting")
+        );
     }
 
     #[test]
@@ -412,9 +478,9 @@ mod tests {
         let evening = library.save("Écriture sombre", &contents).unwrap();
         library.save("Daylight", &Entries::new()).unwrap();
         assert_eq!(library.names().unwrap(), ["Daylight", "Écriture sombre"]);
-        assert_eq!(library.read("Écriture sombre").unwrap(), contents);
+        assert_eq!(library.read("Écriture sombre").unwrap().entries, contents);
         assert!(library.save("Écriture sombre", &Entries::new()).is_err());
-        assert_eq!(read(&evening).unwrap(), contents);
+        assert_eq!(read(&evening).unwrap().entries, contents);
         for invalid in ["", ".", "..", "../profile", " nested", "a/b"] {
             assert!(
                 library.save(invalid, &Entries::new()).is_err(),
