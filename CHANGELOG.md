@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/washkinazy/swatch/compare/v0.1.1...v0.2.0) (2026-12-31)
+
+
+### Features
+
+* add reversible appearance editing and profiles ([#5](https://github.com/washkinazy/swatch/issues/5)) ([8fecdfb](https://github.com/washkinazy/swatch/commit/8fecdfbc7238da5936cff2de00d2cfcb39cb8766))
+
 ## [0.1.1](https://github.com/washkinazy/swatch/compare/v0.1.0...v0.1.1) (2026-12-31)
 
 
