@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/washkinazy/swatch/compare/v0.4.0...v0.4.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* refresh settings without dropping staged edits ([#11](https://github.com/washkinazy/swatch/issues/11)) ([538ec49](https://github.com/washkinazy/swatch/commit/538ec49c85d5ec087939fd34448508da04f0a887))
+
 ## [0.4.0](https://github.com/washkinazy/swatch/compare/v0.3.0...v0.4.0) (2026-12-31)
 
 
