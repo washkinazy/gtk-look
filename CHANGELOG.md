@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/washkinazy/swatch/compare/v0.3.0...v0.4.0) (2026-12-31)
+
+
+### Features
+
+* finish appearance previews and profile library ([#9](https://github.com/washkinazy/swatch/issues/9)) ([49b3bd0](https://github.com/washkinazy/swatch/commit/49b3bd02f4bf8848798ca1520c1788d1a88dd1cf))
+
 ## [0.3.0](https://github.com/washkinazy/swatch/compare/v0.2.0...v0.3.0) (2026-12-31)
 
 
