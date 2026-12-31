@@ -20,6 +20,17 @@ supported preferences to GSettings and both GTK 3 and GTK 4 user settings files.
   preference. Compatibility tools there include per-app Flatpak overrides,
   XSettings and XCursor exports, and a Niri cursor snippet.
 
+## Install from Fedora COPR
+
+On Fedora 45 or Rawhide, enable the shared repository and install Swatch.
+
+```sh
+sudo dnf copr enable washkinazy/wayland-utils
+sudo dnf install swatch
+```
+
+See [COPR publishing](packaging/COPR.md) for release and retry details.
+
 ## Local development with Podman
 
 Install Just and Podman on the host. The Fedora image in the `Containerfile`
