@@ -93,6 +93,7 @@ impl Editor {
         status.set_visible(!message.is_empty());
         status.connect_label_notify(|label| label.set_visible(!label.text().is_empty()));
         let summary = paragraph("");
+        summary.set_accessible_role(gtk::AccessibleRole::Status);
         summary.add_css_class("heading");
         summary.set_hexpand(true);
         let footer = gtk::Box::builder()
