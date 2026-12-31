@@ -13,8 +13,11 @@ Swatch appearance settings
 Usage:
   swatch                         Open the settings window
   swatch inspect [--json]        Read current appearance settings
+  swatch profiles [--json]       List named profiles
   swatch plan PROFILE [--json]   Preview a profile's changes
   swatch apply PROFILE [--json]  Apply a profile
+  swatch restore PROFILE [--json]
+                                 Apply a saved profile
   swatch reset FIELD... [--apply] [--json]
                                  Preview defaults for selected fields
   swatch save PROFILE [FIELD...] [--json]
@@ -23,7 +26,8 @@ Usage:
   swatch --version               Show the version
 
 FIELD is a setting ID from swatch inspect. Use -- before a path beginning
-with a hyphen. Reset writes settings only when --apply is supplied.
+with a hyphen. For save, plan, apply and restore, use --named NAME to select
+a profile in Swatch's library. Reset writes settings only with --apply.
 ";
 
 /// Run a Swatch command. The arguments start after the executable name.
@@ -83,6 +87,7 @@ pub fn run(args: &[OsString]) -> Option<i32> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Command {
+    Profiles,
     Inspect,
     Plan,
     Apply,
@@ -93,9 +98,10 @@ enum Command {
 impl Command {
     fn parse(value: &str) -> Option<Self> {
         Some(match value {
+            "profiles" => Self::Profiles,
             "inspect" => Self::Inspect,
             "plan" => Self::Plan,
-            "apply" => Self::Apply,
+            "apply" | "restore" => Self::Apply,
             "reset" => Self::Reset,
             "save" => Self::Save,
             _ => return None,
@@ -106,6 +112,7 @@ impl Command {
 struct Options<'a> {
     json: bool,
     apply: bool,
+    named: bool,
     positional: Vec<&'a OsStr>,
 }
 
@@ -118,6 +125,7 @@ impl<'a> Options<'a> {
         let mut options = Self {
             json: leading_json,
             apply: false,
+            named: false,
             positional: Vec::new(),
         };
         let mut accept_flags = true;
@@ -130,6 +138,12 @@ impl<'a> Options<'a> {
                     }
                     Some("--json") => {
                         options.json = true;
+                        continue;
+                    }
+                    Some("--named")
+                        if matches!(command, Command::Plan | Command::Apply | Command::Save) =>
+                    {
+                        options.named = true;
                         continue;
                     }
                     Some("--apply") if command == Command::Reset => {
@@ -145,7 +159,8 @@ impl<'a> Options<'a> {
             options.positional.push(argument.as_os_str());
         }
         match (command, options.positional.len()) {
-            (Command::Inspect, 0) | (Command::Apply | Command::Plan, 1) => {}
+            (Command::Profiles | Command::Inspect, 0) | (Command::Apply | Command::Plan, 1) => {}
+            (Command::Profiles, _) => return Err("profiles takes no arguments".into()),
             (Command::Reset | Command::Save, 1..) => {}
             (Command::Inspect, _) => return Err("inspect takes no arguments".into()),
             (Command::Apply | Command::Plan, _) => {
@@ -159,11 +174,28 @@ impl<'a> Options<'a> {
 }
 
 fn execute(command: Command, options: &Options<'_>) -> Result<String, String> {
+    let library = profile::Library::host();
+    if command == Command::Profiles {
+        let names = library.names()?;
+        return if options.json {
+            Ok(format!(
+                "{{\"status\":\"ok\",\"profiles\":{}}}",
+                json_array(names.iter().map(String::as_str))
+            ))
+        } else {
+            Ok(names.join("\n"))
+        };
+    }
     let snapshot = Snapshot::read();
     match command {
+        Command::Profiles => unreachable!(),
         Command::Inspect => Ok(inspect(&snapshot, options.json)),
         Command::Apply | Command::Plan => {
-            let selection = profile::read(Path::new(options.positional[0]))?;
+            let selection = if options.named {
+                library.read(profile_name(options.positional[0])?)?
+            } else {
+                profile::read(Path::new(options.positional[0]))?
+            };
             change(
                 &snapshot,
                 &selection,
@@ -179,10 +211,15 @@ fn execute(command: Command, options: &Options<'_>) -> Result<String, String> {
             change(&snapshot, &selection, options.apply, options.json)
         }
         Command::Save => {
-            let path = Path::new(options.positional[0]);
             let requested = &options.positional[1..];
             let (selection, skipped) = capture(&snapshot, requested)?;
-            profile::write(path, &selection)?;
+            let path = if options.named {
+                library.save(profile_name(options.positional[0])?, &selection)?
+            } else {
+                let path = Path::new(options.positional[0]);
+                profile::write(path, &selection)?;
+                path.to_owned()
+            };
             let path = path.to_string_lossy();
             if options.json {
                 Ok(format!(
@@ -200,6 +237,11 @@ fn execute(command: Command, options: &Options<'_>) -> Result<String, String> {
             }
         }
     }
+}
+
+fn profile_name(name: &OsStr) -> Result<&str, String> {
+    name.to_str()
+        .ok_or_else(|| "Named profiles require a UTF-8 name.".into())
 }
 
 fn select_fields(arguments: &[&OsStr]) -> Result<Vec<&'static Field>, String> {
