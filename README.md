@@ -4,8 +4,8 @@ Swatch is a desktop appearance editor written in Rust and GTK 4 for Fedora
 and Wayland. It shows the shared preferences, the user GTK 3 and GTK 4
 `settings.ini` files, and the GTK 4 values Swatch receives.
 
-Stage changes in **Appearance** and review the destination list before
-applying. Swatch writes matching settings to GSettings and both GTK files,
+Stage changes in **Appearance** and open **Review changes…** to see each
+destination and its current and proposed values before applying. Swatch writes matching settings to GSettings and both GTK files,
 preserves unrelated keys and CSS, and offers **Undo last apply** during the
 session. Use **Stage sync** to copy an existing preference to its corresponding
 GTK files or **Stage resets** to clear selected overrides.

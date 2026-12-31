@@ -7,6 +7,7 @@ use gtk::{gdk, gio, glib, pango, prelude::*};
 
 use crate::discovery::{self, Kind};
 use crate::profile::{self, Library};
+use crate::review;
 use crate::settings::{self, Field, Input, Plan, Selection, Snapshot};
 
 type Entries = BTreeMap<String, Selection>;
@@ -21,7 +22,7 @@ pub struct Editor {
 }
 
 pub fn panel(on_reload: impl Fn() + 'static) -> (gtk::Box, Rc<Editor>) {
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let editor = Rc::new(Editor {
         root: root.downgrade(),
         snapshot: RefCell::new(Snapshot::read()),
@@ -36,8 +37,8 @@ pub fn panel(on_reload: impl Fn() + 'static) -> (gtk::Box, Rc<Editor>) {
 
 struct Display {
     status: gtk::Label,
-    details: gtk::Label,
-    apply: gtk::Button,
+    summary: gtk::Label,
+    review: gtk::Button,
     discard: gtk::Button,
     preview: gtk::Box,
     sample: gtk::Label,
@@ -54,8 +55,8 @@ impl Editor {
         }
 
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let apply = gtk::Button::with_label("Apply");
-        apply.add_css_class("suggested-action");
+        let review = gtk::Button::with_label("Review changes…");
+        review.add_css_class("suggested-action");
         let reload = gtk::Button::builder()
             .label("Refresh settings")
             .action_name("win.refresh-settings")
@@ -66,21 +67,51 @@ impl Editor {
         let editor = self.clone();
         sync.connect_clicked(move |origin| editor.selection_dialog(origin, false));
         undo.set_sensitive(self.last.borrow().is_some());
-        for button in [&apply, &undo, &reload, &discard, &sync] {
+        for button in [&reload, &sync, &undo] {
             actions.append(button);
         }
+
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(18)
+            .margin_top(20)
+            .margin_bottom(20)
+            .margin_start(24)
+            .margin_end(24)
+            .build();
+        content.append(&actions);
+        root.append(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .vexpand(true)
+                .child(&content)
+                .build(),
+        );
+
         let status = paragraph(message);
         status.set_accessible_role(gtk::AccessibleRole::Status);
-        let details = paragraph("");
-        details.set_selectable(true);
-        let changes = gtk::Expander::builder()
-            .label("Pending changes")
-            .expanded(true)
-            .child(&details)
+        status.set_visible(!message.is_empty());
+        status.connect_label_notify(|label| label.set_visible(!label.text().is_empty()));
+        let summary = paragraph("");
+        summary.set_accessible_role(gtk::AccessibleRole::Status);
+        summary.add_css_class("heading");
+        summary.set_hexpand(true);
+        let footer = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(6)
+            .margin_top(10)
+            .margin_bottom(10)
+            .margin_start(24)
+            .margin_end(24)
             .build();
-        root.append(&actions);
-        root.append(&status);
-        root.append(&changes);
+        let review_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        review_actions.append(&summary);
+        review_actions.append(&discard);
+        review_actions.append(&review);
+        footer.append(&review_actions);
+        footer.append(&status);
+        root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        root.append(&footer);
 
         let preview = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -92,28 +123,35 @@ impl Editor {
         let sample = paragraph("The quick brown fox jumps over the lazy dog.");
         preview.append(&image);
         preview.append(&sample);
-        root.append(&preview);
 
         let display = Rc::new(Display {
             status,
-            details,
-            apply: apply.clone(),
+            summary,
+            review: review.clone(),
             discard: discard.clone(),
-            preview,
+            preview: preview.clone(),
             sample,
             image,
         });
-        let color = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        color.append(&heading("Color"));
-        color.append(&self.control(&settings::COLOR, &display));
-        color.append(&crate::observation::portal_color_row());
-        root.append(&color);
-
-        let appearance = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        appearance.append(&heading("Themes and fonts"));
-        for field in settings::APPEARANCE {
-            appearance.append(&self.control(field, &display));
+        for (title, fields) in [
+            ("Color", std::slice::from_ref(&settings::COLOR)),
+            ("Themes and fonts", settings::APPEARANCE),
+        ] {
+            let section = gtk::Box::new(gtk::Orientation::Vertical, 6);
+            section.append(&heading(title));
+            let rows = control_list();
+            for field in fields {
+                append_control(&rows, &self.control(field, &display));
+            }
+            if title == "Color" {
+                append_control(&rows, &crate::observation::portal_color_row());
+            }
+            section.append(&rows);
+            content.append(&section);
         }
+        let preview_section = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        preview_section.append(&heading("Preview"));
+        preview_section.append(&preview);
         let preview_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let preview_button = gtk::Button::with_label("Preview in GTK 4");
         let editor = self.clone();
@@ -157,8 +195,8 @@ impl Editor {
             );
         });
         preview_actions.append(&preview_button);
-        appearance.append(&preview_actions);
-        root.append(&appearance);
+        preview_section.append(&preview_actions);
+        content.append(&preview_section);
 
         for (title, fields) in [
             ("Typography", settings::TYPOGRAPHY),
@@ -166,16 +204,18 @@ impl Editor {
             ("Sounds", settings::SOUNDS),
         ] {
             let controls = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            let rows = control_list();
             for field in fields {
-                controls.append(&self.control(field, &display));
+                append_control(&rows, &self.control(field, &display));
             }
+            controls.append(&rows);
             if title == "Sounds" {
                 let editor = self.clone();
                 controls.append(&crate::sound::preview_panel(move || {
                     settings::find_field("sound-theme").and_then(|field| editor.current(field))
                 }));
             }
-            root.append(
+            content.append(
                 &gtk::Expander::builder()
                     .label(title)
                     .child(&controls)
@@ -183,35 +223,20 @@ impl Editor {
             );
         }
 
-        root.append(&self.profile_panel(&display));
+        content.append(&self.profile_panel(&display));
         let editor = self.clone();
         let status = display.status.downgrade();
-        apply.connect_clicked(move |_| {
-            let result = editor
-                .snapshot
-                .borrow()
-                .plan(&editor.pending.borrow())
-                .and_then(|plan| plan.apply().map(|_| plan));
-            match result {
-                Ok(plan) => {
-                    let details = plan.details();
-                    let updated: std::collections::BTreeSet<_> = details
-                        .iter()
-                        .map(|change| change.destination.as_str())
-                        .collect();
-                    let message = format!(
-                        "Applied {} changes.\nUpdated {}. Running apps may need to reopen.",
-                        details.len(),
-                        updated.into_iter().collect::<Vec<_>>().join(", "),
-                    );
-                    editor.last.replace(Some(plan));
-                    editor.finish_changes(&message);
+        review.connect_clicked(move |origin| {
+            let Some(parent) = origin.root().and_downcast::<gtk::Window>() else {
+                return;
+            };
+            match editor.snapshot.borrow().plan(&editor.pending.borrow()) {
+                Ok(plan) if !plan.is_empty() => {
+                    let editor = editor.clone();
+                    review::show(&parent, plan, move |plan| editor.applied(plan));
                 }
-                Err(error) => {
-                    if let Some(status) = status.upgrade() {
-                        status.set_text(&error);
-                    }
-                }
+                Ok(_) => (),
+                Err(error) => report(&status, Err(error)),
             }
         });
         let editor = self.clone();
@@ -234,6 +259,21 @@ impl Editor {
         let editor = self.clone();
         discard.connect_clicked(move |_| editor.finish_changes("Staged changes discarded."));
         self.refresh(&display);
+    }
+
+    fn applied(self: &Rc<Self>, plan: Plan) {
+        let details = plan.details();
+        let updated: std::collections::BTreeSet<_> = details
+            .iter()
+            .map(|change| change.destination.as_str())
+            .collect();
+        let message = format!(
+            "Applied {} changes.\nUpdated {}. Running apps may need to reopen.",
+            details.len(),
+            updated.into_iter().collect::<Vec<_>>().join(", "),
+        );
+        self.last.replace(Some(plan));
+        self.finish_changes(&message);
     }
 
     pub fn reload_settings(self: &Rc<Self>) {
@@ -284,6 +324,7 @@ impl Editor {
         description.append(&paragraph(field.label));
         let sources = paragraph(&field.sources());
         sources.add_css_class("dim-label");
+        sources.add_css_class("caption");
         description.append(&sources);
         row.append(&description);
         let current = self.current(field);
@@ -486,19 +527,12 @@ impl Editor {
             .set_sensitive(!self.pending.borrow().is_empty());
         match self.snapshot.borrow().plan(&self.pending.borrow()) {
             Ok(plan) => {
-                display.apply.set_sensitive(!plan.is_empty());
-                let destinations = plan.destinations();
-                if destinations.is_empty() {
-                    display.details.set_text("No pending changes.");
-                } else {
-                    let mut lines = destinations;
-                    lines.extend(plan.notes);
-                    display.details.set_text(&lines.join("\n"));
-                }
+                display.review.set_sensitive(!plan.is_empty());
+                display.summary.set_text(&review::summary(&plan.details()));
             }
             Err(error) => {
-                display.apply.set_sensitive(false);
-                display.details.set_text(&error);
+                display.review.set_sensitive(false);
+                display.summary.set_text(&error);
             }
         }
 
@@ -903,6 +937,28 @@ fn report(label: &glib::WeakRef<gtk::Label>, result: Result<String, String>) {
     }
 }
 
+fn control_list() -> gtk::ListBox {
+    gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .show_separators(true)
+        .css_classes(["boxed-list"])
+        .build()
+}
+
+fn append_control(list: &gtk::ListBox, content: &gtk::Box) {
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    content.set_margin_top(8);
+    content.set_margin_bottom(8);
+    let row = gtk::ListBoxRow::builder()
+        .activatable(false)
+        .selectable(false)
+        .focusable(false)
+        .child(content)
+        .build();
+    list.append(&row);
+}
+
 fn paragraph(text: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(text)
@@ -926,7 +982,8 @@ pub fn install_preview_css() {
     provider.load_from_data(
         ".swatch-preview { padding: 16px; border: 1px solid alpha(currentColor, 0.25); border-radius: 8px; }
          .swatch-preview.swatch-dark { background: #24262a; color: #f3f3f3; }
-         .swatch-preview.swatch-light { background: #f5f5f5; color: #202124; }",
+         .swatch-preview.swatch-light { background: #f5f5f5; color: #202124; }
+         .swatch-review-grid { padding: 12px; border-radius: 8px; background: alpha(currentColor, 0.06); }",
     );
     gtk::style_context_add_provider_for_display(
         &display,
