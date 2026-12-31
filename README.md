@@ -8,12 +8,14 @@ supported preferences to GSettings and both GTK 3 and GTK 4 user settings files.
 - **Details…** shows the exact keys and files for the staged look. Use **Undo
   last apply** in the same session to restore the previous values. Swatch
   preserves unrelated settings and CSS.
-- **Open GTK 4** and **Open GTK 3** show native widget, icon, cursor, and font
-  samples in separate windows. The GTK 3 preview and diagnostics use GTK 3
+- **GTK 3** and **GTK 4** in the **Look** preview open native widget, icon,
+  cursor, and font samples in separate windows. The GTK 3 preview and diagnostics use GTK 3
   introspection and PyGObject (`gtk3` and `python3-gobject` on Fedora).
-- **More options** holds font rendering, desktop controls, profiles, and
-  explicit sync or reset. Older profiles load supported settings and report
-  retired sound settings they skipped.
+- **Font rendering**, **Desktop controls**, and **Profiles and reset** are
+  separate tabs. Stage sync and reset choices in **Profiles and reset**.
+  Apply, Details, and Undo cover staged changes from every tab. Older
+  profiles load supported settings and report retired sound settings
+  they skipped.
 - The menu’s **Diagnostics** screen compares the configured sources and portal
   preference. Compatibility tools there include per-app Flatpak overrides,
   XSettings and XCursor exports, and a Niri cursor snippet.

@@ -24,6 +24,9 @@ if manifest != {".": version}:
     config = json.loads((root / "release-please-config.json").read_text())
     if args.tag or manifest or config["packages"]["."]["initial-version"] != version:
         raise SystemExit("Release Please manifest and VERSION differ")
+spec = (root / "packaging/swatch.spec").read_text()
+if re.findall(r"^Version:[ \t]*(\S+)[ \t]*$", spec, re.MULTILINE) != [version]:
+    raise SystemExit("packaging/swatch.spec and VERSION differ")
 if args.tag and args.tag != f"v{version}":
     raise SystemExit(f"Tag {args.tag} does not match v{version}")
 print(f"Release versions agree: {version}")

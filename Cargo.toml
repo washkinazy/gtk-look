@@ -3,6 +3,7 @@ name = "swatch"
 version = "0.6.0"
 edition = "2024"
 rust-version = "1.89"
+license = "MIT"
 
 [dependencies]
 gtk = { package = "gtk4", version = "0.10", features = ["v4_10"] }
