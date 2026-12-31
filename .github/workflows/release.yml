@@ -1,0 +1,85 @@
+name: Release Swatch
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-swatch
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect documentation-only pushes
+        id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          markdown=false
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}"; then
+            markdown=$(python3 scripts/release-only.py "$BEFORE" "$GITHUB_SHA")
+          fi
+          echo "markdown=$markdown" >> "$GITHUB_OUTPUT"
+      - name: Check release credentials
+        if: steps.diff.outputs.markdown != 'true'
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: test -n "$RELEASE_TOKEN"
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        if: steps.diff.outputs.markdown != 'true'
+        id: release
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - name: Enable auto-merge for the generated version PR
+        if: steps.diff.outputs.markdown != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          GH_REPO_OWNER_ID: ${{ github.event.repository.owner.id }}
+        run: python3 scripts/auto-merge-release.py
+
+  assets:
+    name: Attach Fedora release assets
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+          persist-credentials: false
+      - run: python3 scripts/check-version.py --tag "$RELEASE_TAG"
+      - name: Install recipe runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes just
+      - run: just build
+      - name: Package and attach release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="swatch-${RELEASE_TAG}-fedora45-x86_64.tar.gz"
+          tar -czf "$archive" -C target/podman/build/release swatch -C "$GITHUB_WORKSPACE" swatch.desktop
+          sha256sum "$archive" > "$archive.sha256"
+          gh release upload "$RELEASE_TAG" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" --clobber
