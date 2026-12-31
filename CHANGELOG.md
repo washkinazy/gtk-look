@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/washkinazy/swatch/compare/v0.5.0...v0.6.0) (2026-12-31)
+
+
+### Features
+
+* make Swatch a theme-first picker ([#15](https://github.com/washkinazy/swatch/issues/15)) ([03f8b1d](https://github.com/washkinazy/swatch/commit/03f8b1d1b2d76641afeab6685176df02452331b8))
+
 ## [0.5.0](https://github.com/washkinazy/swatch/compare/v0.4.1...v0.5.0) (2026-12-31)
 
 
