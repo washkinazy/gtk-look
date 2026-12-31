@@ -1,13 +1,23 @@
-use gtk::{gio, glib, prelude::*};
+mod cli;
+mod compat;
+mod discovery;
+mod editor;
+mod flatpak_override;
+mod ini;
+mod observation;
+mod profile;
+mod settings;
 
-const INTERFACE_SCHEMA: &str = "org.gnome.desktop.interface";
+use gtk::{glib, prelude::*};
+
 const GTK_SETTINGS_GROUP: &str = "Settings";
-const GTK_APPEARANCE_KEYS: [(&str, &str); 6] = [
+const GTK_APPEARANCE_KEYS: [(&str, &str); 7] = [
     ("gtk-theme-name", "Widget theme"),
     ("gtk-icon-theme-name", "Icon theme"),
     ("gtk-cursor-theme-name", "Cursor theme"),
     ("gtk-cursor-theme-size", "Cursor size"),
     ("gtk-font-name", "Interface font"),
+    ("gtk-interface-color-scheme", "Interface color scheme"),
     (
         "gtk-application-prefer-dark-theme",
         "Prefer dark theme (GTK setting)",
@@ -15,6 +25,21 @@ const GTK_APPEARANCE_KEYS: [(&str, &str); 6] = [
 ];
 
 fn main() -> glib::ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args
+        .first()
+        .is_some_and(|arg| arg == "--preview-appearance")
+    {
+        let values: Vec<_> = args
+            .iter()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        return editor::preview_window(&values);
+    }
+    if let Some(code) = cli::run(&args) {
+        return glib::ExitCode::from(u8::try_from(code).unwrap_or(1));
+    }
     let app = gtk::Application::builder()
         .application_id("io.github.washkinazy.Swatch")
         .build();
@@ -28,21 +53,34 @@ fn show_window(app: &gtk::Application) {
         return;
     }
 
+    editor::install_preview_css();
     let pages = gtk::Stack::new();
+    let sources = std::array::from_fn::<_, 3, _>(|_| gtk::Box::new(gtk::Orientation::Vertical, 24));
+    refresh_sources(&sources);
+    let observed = sources.clone();
     pages.add_titled(
-        &settings_page(&[desktop_preferences()]),
-        Some("gsettings"),
-        "GSettings",
+        &settings_page(&[editor::panel(move || refresh_sources(&observed))]),
+        Some("appearance"),
+        "Appearance",
     );
+    for ((id, label), source) in [
+        ("gsettings", "GSettings"),
+        ("gtk3", "GTK 3"),
+        ("gtk4", "GTK 4"),
+    ]
+    .into_iter()
+    .zip(sources)
+    {
+        pages.add_titled(&settings_page(&[source]), Some(id), label);
+    }
     pages.add_titled(
-        &settings_page(&[settings_file("gtk-3.0")]),
-        Some("gtk3"),
-        "GTK 3",
-    );
-    pages.add_titled(
-        &settings_page(&[settings_file("gtk-4.0"), gtk_settings()]),
-        Some("gtk4"),
-        "GTK 4",
+        &settings_page(&[
+            observation::compatibility_panel(),
+            compat::panel(),
+            flatpak_override::panel(),
+        ]),
+        Some("compatibility"),
+        "Compatibility",
     );
 
     let switcher = gtk::StackSwitcher::builder().stack(&pages).build();
@@ -50,12 +88,24 @@ fn show_window(app: &gtk::Application) {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Swatch")
-        .default_width(660)
-        .default_height(680)
+        .default_width(790)
+        .default_height(740)
         .child(&pages)
         .build();
     window.set_titlebar(Some(&header));
     window.present();
+}
+
+fn refresh_sources(sources: &[gtk::Box; 3]) {
+    for source in sources {
+        while let Some(child) = source.first_child() {
+            source.remove(&child);
+        }
+    }
+    sources[0].append(&desktop_preferences());
+    sources[1].append(&settings_file("gtk-3.0"));
+    sources[2].append(&settings_file("gtk-4.0"));
+    sources[2].append(&gtk_settings());
 }
 
 fn settings_page(sections: &[gtk::Box]) -> gtk::ScrolledWindow {
@@ -79,36 +129,16 @@ fn settings_page(sections: &[gtk::Box]) -> gtk::ScrolledWindow {
 
 fn desktop_preferences() -> gtk::Box {
     let (section, rows) = settings_section("Desktop preferences (GSettings)");
-    let Some(schema) = gio::SettingsSchemaSource::default()
-        .and_then(|source| source.lookup(INTERFACE_SCHEMA, true))
-    else {
-        add_row(&rows, "GNOME interface settings", "Schema unavailable");
-        return section;
-    };
-
-    let settings = gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None);
-    for (key, label) in [
-        ("color-scheme", "Color preference"),
-        ("gtk-theme", "Widget theme"),
-        ("icon-theme", "Icon theme"),
-        ("cursor-theme", "Cursor theme"),
-        ("cursor-size", "Cursor size"),
-        ("font-name", "Interface font"),
-    ] {
-        let value = if schema.has_key(key) {
-            let raw = settings.value(key);
-            match (key, raw.str()) {
-                ("color-scheme", Some("default")) => "No preference".into(),
-                ("color-scheme", Some("prefer-dark")) => "Prefer dark".into(),
-                ("color-scheme", Some("prefer-light")) => "Prefer light".into(),
-                (_, Some("")) => "Not set".into(),
-                (_, Some(value)) => value.into(),
-                _ => raw.print(false),
-            }
-        } else {
-            "Unavailable".into()
+    let snapshot = settings::Snapshot::read();
+    for field in settings::fields().filter(|field| field.gsettings.is_some()) {
+        let value = snapshot.current(field);
+        let value = match (field.id, value.as_deref()) {
+            ("color-scheme", Some(value)) => settings::color_label(value),
+            (_, Some("")) => "Not set",
+            (_, Some(value)) => value,
+            (_, None) => "Unavailable",
         };
-        add_row(&rows, label, &value);
+        add_row(&rows, field.label, value);
     }
     section
 }
@@ -135,7 +165,12 @@ fn settings_file(toolkit_dir: &str) -> gtk::Box {
         return section;
     };
     for (key, label) in GTK_APPEARANCE_KEYS {
-        add_file_setting(&rows, &file, key, label);
+        if toolkit_dir == "gtk-4.0"
+            || key != "gtk-interface-color-scheme"
+            || keys.iter().any(|item| item == key)
+        {
+            add_file_setting(&rows, &file, key, label);
+        }
     }
     for key in &keys {
         if !GTK_APPEARANCE_KEYS
@@ -173,6 +208,12 @@ fn gtk_settings() -> gtk::Box {
         ("Interface font", settings.gtk_font_name()),
     ] {
         add_row(&rows, label, value.as_deref().unwrap_or("Not set"));
+    }
+    if settings.has_property("gtk-interface-color-scheme") {
+        let scheme = settings.property_value("gtk-interface-color-scheme");
+        if let Some((_, value)) = glib::EnumValue::from_value(&scheme) {
+            add_row(&rows, "Effective interface color scheme", value.nick());
+        }
     }
     let size = settings.gtk_cursor_theme_size();
     let value = if size == 0 {
