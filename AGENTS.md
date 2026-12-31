@@ -20,14 +20,14 @@ Niri first. Read [README.md](README.md) for the current scope and local commands
 3. Review the diff for correctness, security, and maintainability. Use separate
    agents for testing and final review where available and authorized. Fix
    findings and rerun affected checks.
-4. When publishing is in scope, open a draft PR against `main` with a
-   Conventional Commit title, change summary, and validation results. Mark it
-   ready after the required checks pass for the reviewed commit. If the base
-   advances, update the branch and rerun validation. After a merge, verify it
-   and sync local `main`.
-
-Follow Veil's check and release workflow as a reference when CI is added.
-Document the required checks and branch rules once they are active.
+4. Open a PR against `main` with a Conventional Commit title, change summary,
+   and validation results. Monitor the required `CI` check for the current head.
+   Owner-authored PRs and Cargo-only Dependabot PRs squash-merge automatically
+   after validation. For other PRs, use a head-commit guard when merging.
+5. Release Please updates the version files and changelog in its own PR.
+   Version-only release PRs merge after CI. Release Please then tags the merge
+   and publishes the GitHub release. The release workflow attaches the binary
+   and desktop entry. Verify the merge and release, then sync local `main`.
 
 ## Implementation
 

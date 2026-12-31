@@ -1,17 +1,20 @@
-name: CI
+name: Check Swatch
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   check:
-    name: Check and test
+    name: CI
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -22,6 +25,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes just desktop-file-utils
+      - run: python3 scripts/check-version.py
       - run: just check
       - run: just test
       - name: Verify release installation and removal
