@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/washkinazy/swatch/compare/v0.6.0...v0.6.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* organize appearance tabs and publish Fedora RPMs ([#17](https://github.com/washkinazy/swatch/issues/17)) ([4570f6f](https://github.com/washkinazy/swatch/commit/4570f6f6051eb3144a04b3e94ea91f5f99cbed06))
+
 ## [0.6.0](https://github.com/washkinazy/swatch/compare/v0.5.0...v0.6.0) (2026-12-31)
 
 
