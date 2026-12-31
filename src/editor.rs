@@ -11,16 +11,16 @@ use crate::settings::{self, Field, Input, Plan, Selection, Snapshot};
 
 type Entries = BTreeMap<String, Selection>;
 
-struct Editor {
+pub struct Editor {
     root: glib::WeakRef<gtk::Box>,
     snapshot: RefCell<Snapshot>,
     pending: RefCell<Entries>,
     last: RefCell<Option<Plan>>,
     catalog: [Vec<discovery::Entry>; 4],
-    on_applied: Box<dyn Fn()>,
+    on_reload: Box<dyn Fn()>,
 }
 
-pub fn panel(on_applied: impl Fn() + 'static) -> gtk::Box {
+pub fn panel(on_reload: impl Fn() + 'static) -> (gtk::Box, Rc<Editor>) {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 16);
     let editor = Rc::new(Editor {
         root: root.downgrade(),
@@ -28,16 +28,17 @@ pub fn panel(on_applied: impl Fn() + 'static) -> gtk::Box {
         pending: RefCell::default(),
         last: RefCell::default(),
         catalog: [Kind::Theme, Kind::Icon, Kind::Cursor, Kind::Sound].map(discovery::discover),
-        on_applied: Box::new(on_applied),
+        on_reload: Box::new(on_reload),
     });
     editor.render("");
-    root
+    (root, editor)
 }
 
 struct Display {
     status: gtk::Label,
     details: gtk::Label,
     apply: gtk::Button,
+    discard: gtk::Button,
     preview: gtk::Box,
     sample: gtk::Label,
     image: gtk::Image,
@@ -55,13 +56,17 @@ impl Editor {
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let apply = gtk::Button::with_label("Apply");
         apply.add_css_class("suggested-action");
-        let reload = gtk::Button::with_label("Discard and reload");
+        let reload = gtk::Button::builder()
+            .label("Refresh settings")
+            .action_name("win.refresh-settings")
+            .build();
+        let discard = gtk::Button::with_label("Discard changes");
         let undo = gtk::Button::with_label("Undo last apply");
         let sync = gtk::Button::with_label("Stage sync…");
         let editor = self.clone();
         sync.connect_clicked(move |origin| editor.selection_dialog(origin, false));
         undo.set_sensitive(self.last.borrow().is_some());
-        for button in [&apply, &undo, &reload, &sync] {
+        for button in [&apply, &undo, &reload, &discard, &sync] {
             actions.append(button);
         }
         let status = paragraph(message);
@@ -93,6 +98,7 @@ impl Editor {
             status,
             details,
             apply: apply.clone(),
+            discard: discard.clone(),
             preview,
             sample,
             image,
@@ -199,7 +205,7 @@ impl Editor {
                         updated.into_iter().collect::<Vec<_>>().join(", "),
                     );
                     editor.last.replace(Some(plan));
-                    editor.after_write(&message);
+                    editor.finish_changes(&message);
                 }
                 Err(error) => {
                     if let Some(status) = status.upgrade() {
@@ -215,7 +221,7 @@ impl Editor {
             match result {
                 Some(Ok(())) => {
                     editor.last.take();
-                    editor.after_write("Previous settings restored.");
+                    editor.finish_changes("Previous settings restored.");
                 }
                 Some(Err(error)) => {
                     if let Some(status) = status.upgrade() {
@@ -226,19 +232,26 @@ impl Editor {
             }
         });
         let editor = self.clone();
-        reload.connect_clicked(move |_| {
-            editor.pending.borrow_mut().clear();
-            editor.snapshot.replace(Snapshot::read());
-            (editor.on_applied)();
-            editor.render("Current settings reloaded.");
-        });
+        discard.connect_clicked(move |_| editor.finish_changes("Staged changes discarded."));
         self.refresh(&display);
     }
 
-    fn after_write(self: &Rc<Self>, message: &str) {
+    pub fn reload_settings(self: &Rc<Self>) {
+        self.reload(if self.pending.borrow().is_empty() {
+            "Current settings refreshed."
+        } else {
+            "Current settings refreshed. Review your staged changes before applying."
+        });
+    }
+
+    fn finish_changes(self: &Rc<Self>, message: &str) {
         self.pending.borrow_mut().clear();
+        self.reload(message);
+    }
+
+    fn reload(self: &Rc<Self>, message: &str) {
         self.snapshot.replace(Snapshot::read());
-        (self.on_applied)();
+        (self.on_reload)();
         self.render(message);
     }
 
@@ -468,6 +481,9 @@ impl Editor {
     }
 
     fn refresh(&self, display: &Display) {
+        display
+            .discard
+            .set_sensitive(!self.pending.borrow().is_empty());
         match self.snapshot.borrow().plan(&self.pending.borrow()) {
             Ok(plan) => {
                 display.apply.set_sensitive(!plan.is_empty());

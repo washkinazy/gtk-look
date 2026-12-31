@@ -12,7 +12,7 @@ mod profile;
 mod settings;
 mod sound;
 
-use gtk::{glib, prelude::*};
+use gtk::{gio, glib, prelude::*};
 
 const GTK_SETTINGS_GROUP: &str = "Settings";
 const GTK_APPEARANCE_KEYS: [(&str, &str); 7] = [
@@ -63,11 +63,12 @@ fn show_window(app: &gtk::Application) {
     refresh_sources(&sources);
     let observed = sources.clone();
     let (compare_panel, comparison) = comparison::Comparison::panel();
+    let (appearance, editor) = editor::panel(move || {
+        refresh_sources(&observed);
+        comparison.refresh();
+    });
     pages.add_titled(
-        &settings_page(&[editor::panel(move || {
-            refresh_sources(&observed);
-            comparison.refresh();
-        })]),
+        &settings_page(&[appearance]),
         Some("appearance"),
         "Appearance",
     );
@@ -102,6 +103,10 @@ fn show_window(app: &gtk::Application) {
         .default_height(740)
         .child(&pages)
         .build();
+    let refresh = gio::SimpleAction::new("refresh-settings", None);
+    refresh.connect_activate(move |_, _| editor.reload_settings());
+    window.add_action(&refresh);
+    app.set_accels_for_action("win.refresh-settings", &["<Primary>r"]);
     window.set_titlebar(Some(&header));
     window.present();
 }
