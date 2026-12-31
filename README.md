@@ -9,7 +9,8 @@ supported preferences to GSettings and both GTK 3 and GTK 4 user settings files.
   last apply** in the same session to restore the previous values. Swatch
   preserves unrelated settings and CSS.
 - **Look** keeps choices on the left and their previews on the right. The
-  widget samples and icon gallery sit beside the settings they reflect.
+  widget samples, icon gallery, and cursor artwork sit beside the settings
+  they reflect. Hover over a cursor sample to see that pointer in use.
   Interface, document, and monospace fonts each have a live sample. Sample
   inputs leave staged settings alone. **Font rendering** holds antialiasing,
   hinting, and subpixel settings.

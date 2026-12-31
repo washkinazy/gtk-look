@@ -165,7 +165,7 @@ fn widget_samples() -> (gtk::Box, gtk::Entry) {
     panel.append(&toggles);
 
     let choices = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let dropdown = gtk::DropDown::from_strings(&["Standard", "Compact", "Spacious"]);
+    let dropdown = crate::dropdown::new(&["Standard", "Compact", "Spacious"], 10);
     dropdown.set_hexpand(true);
     dropdown.update_property(&[gtk::accessible::Property::Label("Sample choice")]);
     let count = gtk::SpinButton::with_range(0.0, 99.0, 1.0);

@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
 
+use crate::cursor_preview::CursorPreview;
 use crate::discovery::{self, Kind};
 use crate::font_preview::FontSamples;
 use crate::look_preview::LookPreview;
@@ -92,6 +93,7 @@ struct Display {
     apply: gtk::Button,
     discard: gtk::Button,
     preview: LookPreview,
+    cursor_preview: CursorPreview,
     font_samples: FontSamples,
     toolkit_notice: gtk::Label,
 }
@@ -157,6 +159,7 @@ impl Editor {
             apply: apply.clone(),
             discard: discard.clone(),
             preview,
+            cursor_preview: CursorPreview::new(),
             font_samples: FontSamples::new(),
             toolkit_notice: toolkit_notice.clone(),
         });
@@ -175,17 +178,6 @@ impl Editor {
             let field = settings::find_field(id).expect("look field");
             themes.append(&self.control(field, &display, false));
         }
-        let cursor = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        cursor.set_valign(gtk::Align::Center);
-        let label = paragraph("Cursor and size");
-        label.set_hexpand(true);
-        cursor.append(&label);
-        for id in ["cursor-theme", "cursor-size"] {
-            let field = settings::find_field(id).expect("cursor field");
-            cursor.append(&self.field_input(field, &display));
-        }
-        themes.append(&cursor);
-
         look.attach(&heading("Look settings"), 0, 0, 1, 1);
         look.attach(&heading("Widgets"), 1, 0, 1, 1);
         look.attach(&themes, 0, 1, 1, 1);
@@ -244,18 +236,29 @@ impl Editor {
         look.attach(&icons, 0, 3, 1, 1);
         look.attach(&display.preview.gallery, 1, 3, 1, 1);
 
-        look.attach(&heading("Fonts"), 0, 4, 1, 1);
-        look.attach(&heading("Font previews"), 1, 4, 1, 1);
+        let cursor = control_list();
+        for id in ["cursor-theme", "cursor-size"] {
+            let field = settings::find_field(id).expect("cursor field");
+            append_control(&cursor, &self.control(field, &display, false));
+        }
+        cursor.set_valign(gtk::Align::Start);
+        look.attach(&heading("Cursor"), 0, 4, 1, 1);
+        look.attach(&heading("Cursor preview"), 1, 4, 1, 1);
+        look.attach(&cursor, 0, 5, 1, 1);
+        look.attach(&display.cursor_preview.widget, 1, 5, 1, 1);
+
+        look.attach(&heading("Fonts"), 0, 6, 1, 1);
+        look.attach(&heading("Font previews"), 1, 6, 1, 1);
         let font_pickers = ["font-name", "document-font-name", "monospace-font-name"].map(|id| {
             let field = settings::find_field(id).expect("font field");
             self.control(field, &display, false)
         });
-        display.font_samples.attach(&look, 5, font_pickers);
+        display.font_samples.attach(&look, 7, font_pickers);
         let scale = settings::find_field("text-scaling-factor").expect("text scaling field");
         let scale = self.control(scale, &display, false);
         scale.add_css_class("swatch-preview-surface");
         scale.add_css_class("swatch-font-row");
-        look.attach(&scale, 0, 8, 1, 1);
+        look.attach(&scale, 0, 10, 1, 1);
         look_page.append(&look);
 
         let rendering = control_list();
@@ -559,7 +562,11 @@ impl Editor {
         display: &Rc<Display>,
     ) -> gtk::DropDown {
         let titles: Vec<_> = labels.iter().map(String::as_str).collect();
-        let control = gtk::DropDown::from_strings(&titles);
+        let width = match field.id {
+            "gtk-theme" | "icon-theme" | "cursor-theme" => 24,
+            _ => 16,
+        };
+        let control = crate::dropdown::new(&titles, width);
         let selected = values
             .iter()
             .position(|value| Some(value.as_str()) == current);
@@ -641,6 +648,10 @@ impl Editor {
             self.current(&settings::COLOR).as_deref(),
             current("font-name").as_deref(),
             scale,
+        );
+        display.cursor_preview.update(
+            current("cursor-theme").as_deref(),
+            current("cursor-size").and_then(|size| size.parse().ok()),
         );
         display.font_samples.update(
             [
@@ -776,7 +787,7 @@ impl Editor {
         actions.append(&import);
         panel.append(&actions);
 
-        let profiles = gtk::DropDown::from_strings(&[]);
+        let profiles = crate::dropdown::new(&[], 22);
         profiles.set_hexpand(true);
         let stage = gtk::Button::with_label("Stage selected profile");
         let export = gtk::Button::with_label("Export selected profile");

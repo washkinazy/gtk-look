@@ -1,7 +1,10 @@
 mod cli;
 mod comparison;
 mod compat;
+mod cursor_assets;
+mod cursor_preview;
 mod discovery;
+mod dropdown;
 mod editor;
 mod flatpak_override;
 mod font_preview;
