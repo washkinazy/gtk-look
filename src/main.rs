@@ -1,6 +1,18 @@
 use gtk::{gio, glib, prelude::*};
 
 const INTERFACE_SCHEMA: &str = "org.gnome.desktop.interface";
+const GTK_SETTINGS_GROUP: &str = "Settings";
+const GTK_APPEARANCE_KEYS: [(&str, &str); 6] = [
+    ("gtk-theme-name", "Widget theme"),
+    ("gtk-icon-theme-name", "Icon theme"),
+    ("gtk-cursor-theme-name", "Cursor theme"),
+    ("gtk-cursor-theme-size", "Cursor size"),
+    ("gtk-font-name", "Interface font"),
+    (
+        "gtk-application-prefer-dark-theme",
+        "Prefer dark theme (GTK setting)",
+    ),
+];
 
 fn main() -> glib::ExitCode {
     let app = gtk::Application::builder()
@@ -16,6 +28,37 @@ fn show_window(app: &gtk::Application) {
         return;
     }
 
+    let pages = gtk::Stack::new();
+    pages.add_titled(
+        &settings_page(&[desktop_preferences()]),
+        Some("gsettings"),
+        "GSettings",
+    );
+    pages.add_titled(
+        &settings_page(&[settings_file("gtk-3.0")]),
+        Some("gtk3"),
+        "GTK 3",
+    );
+    pages.add_titled(
+        &settings_page(&[settings_file("gtk-4.0"), gtk_settings()]),
+        Some("gtk4"),
+        "GTK 4",
+    );
+
+    let switcher = gtk::StackSwitcher::builder().stack(&pages).build();
+    let header = gtk::HeaderBar::builder().title_widget(&switcher).build();
+    let window = gtk::ApplicationWindow::builder()
+        .application(app)
+        .title("Swatch")
+        .default_width(660)
+        .default_height(680)
+        .child(&pages)
+        .build();
+    window.set_titlebar(Some(&header));
+    window.present();
+}
+
+fn settings_page(sections: &[gtk::Box]) -> gtk::ScrolledWindow {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(24)
@@ -24,22 +67,14 @@ fn show_window(app: &gtk::Application) {
         .margin_start(24)
         .margin_end(24)
         .build();
-    content.append(&desktop_preferences());
-    content.append(&gtk_settings());
+    for section in sections {
+        content.append(section);
+    }
 
-    let scroll = gtk::ScrolledWindow::builder()
+    gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .child(&content)
-        .build();
-    let window = gtk::ApplicationWindow::builder()
-        .application(app)
-        .title("Swatch")
-        .default_width(600)
-        .default_height(680)
-        .child(&scroll)
-        .build();
-    window.set_titlebar(Some(&gtk::HeaderBar::new()));
-    window.present();
+        .build()
 }
 
 fn desktop_preferences() -> gtk::Box {
@@ -76,6 +111,53 @@ fn desktop_preferences() -> gtk::Box {
         add_row(&rows, label, &value);
     }
     section
+}
+
+fn settings_file(toolkit_dir: &str) -> gtk::Box {
+    let path = glib::user_config_dir()
+        .join(toolkit_dir)
+        .join("settings.ini");
+    let (section, rows) = settings_section("User settings.ini");
+    add_row(&rows, "File path", &path.to_string_lossy());
+
+    let file = glib::KeyFile::new();
+    if let Err(error) = file.load_from_file(&path, glib::KeyFileFlags::NONE) {
+        if error.matches(glib::FileError::Noent) {
+            add_row(&rows, "File status", "File not found");
+        } else {
+            add_row(&rows, "File error", error.message());
+        }
+        return section;
+    }
+
+    let Ok(keys) = file.keys(GTK_SETTINGS_GROUP) else {
+        add_row(&rows, "File status", "Missing [Settings] section");
+        return section;
+    };
+    for (key, label) in GTK_APPEARANCE_KEYS {
+        add_file_setting(&rows, &file, key, label);
+    }
+    for key in &keys {
+        if !GTK_APPEARANCE_KEYS
+            .iter()
+            .any(|(known, _)| *known == key.as_str())
+        {
+            add_file_setting(&rows, &file, key, key);
+        }
+    }
+    section
+}
+
+fn add_file_setting(rows: &gtk::ListBox, file: &glib::KeyFile, key: &str, label: &str) {
+    let value = match file.value(GTK_SETTINGS_GROUP, key) {
+        Ok(value) if value.is_empty() => "Empty value".into(),
+        Ok(value) => value,
+        Err(error) if error.matches(glib::KeyFileError::KeyNotFound) => {
+            "Not set in this file".into()
+        }
+        Err(error) => error.message().into(),
+    };
+    add_row(rows, label, &value);
 }
 
 fn gtk_settings() -> gtk::Box {
@@ -128,7 +210,13 @@ fn add_row(rows: &gtk::ListBox, label: &str, value: &str) {
         .margin_start(14)
         .margin_end(14)
         .build();
-    let name = gtk::Label::builder().label(label).xalign(0.0).build();
+    let name = gtk::Label::builder()
+        .label(label)
+        .xalign(0.0)
+        .max_width_chars(30)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .build();
     let value = gtk::Label::builder()
         .label(value)
         .hexpand(true)

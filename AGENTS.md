@@ -31,10 +31,13 @@ Document the required checks and branch rules once they are active.
 
 ## Implementation
 
-- Treat GSettings values and GTK's effective settings as distinct sources.
-  Handle absent schemas and keys without preventing the window from opening.
-- Keep 0.1.0 read-only. Future writes must be scoped to the user's selection
-  and preserve externally managed GTK files.
+- Treat GSettings preferences, user GTK settings files, and GTK's effective
+  settings as distinct sources. Keep the window usable when a schema, key, or
+  file is missing or a settings file cannot be parsed.
+- Keep 0.1.0 read-only. When editing is added, write each changed setting to
+  GSettings and to the GTK 3 and GTK 4 user settings files wherever an
+  equivalent key exists. Preserve unrelated settings, stylesheets, and assets.
+  Report any target that could not be updated.
 - Commit `Cargo.lock` and document native dependencies. Keep first-party Rust
   free of unsafe code unless a narrowly scoped integration requires it and its
   invariants are documented.
