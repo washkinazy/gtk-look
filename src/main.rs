@@ -4,8 +4,10 @@ mod compat;
 mod discovery;
 mod editor;
 mod flatpak_override;
+mod font_preview;
 mod gtk3;
 mod ini;
+mod look_preview;
 mod niri_cursor;
 mod observation;
 mod profile;
@@ -133,7 +135,7 @@ fn show_window(app: &gtk::Application) {
         .application(app)
         .title("Swatch")
         .default_width(780)
-        .default_height(580)
+        .default_height(650)
         .child(&layout)
         .build();
     for page in ["look", "diagnostics"] {

@@ -8,6 +8,9 @@ supported preferences to GSettings and both GTK 3 and GTK 4 user settings files.
 - **Details…** shows the exact keys and files for the staged look. Use **Undo
   last apply** in the same session to restore the previous values. Swatch
   preserves unrelated settings and CSS.
+- **Look** has interactive sample controls and an icon gallery. Sample inputs
+  leave staged settings alone. **Font rendering** shows live document and
+  monospace text beside their pickers.
 - **GTK 3** and **GTK 4** in the **Look** preview open native widget, icon,
   cursor, and font samples in separate windows. The GTK 3 preview and diagnostics use GTK 3
   introspection and PyGObject (`gtk3` and `python3-gobject` on Fedora).
