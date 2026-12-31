@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/washkinazy/swatch/compare/v0.4.1...v0.5.0) (2026-12-31)
+
+
+### Features
+
+* make appearance changes easier to review ([#13](https://github.com/washkinazy/swatch/issues/13)) ([1d4f932](https://github.com/washkinazy/swatch/commit/1d4f932f71e721ce1cf067adf60a5fb99b88d35c))
+
 ## [0.4.1](https://github.com/washkinazy/swatch/compare/v0.4.0...v0.4.1) (2026-12-31)
 
 
