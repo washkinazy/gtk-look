@@ -368,14 +368,14 @@ impl Editor {
                     spin.upcast()
                 }
                 Input::Font => {
-                    let button = gtk::FontButton::new();
+                    let button = gtk::FontDialogButton::new(Some(gtk::FontDialog::new()));
                     if let Some(value) = current {
-                        button.set_font(&value);
+                        button.set_font_desc(&pango::FontDescription::from_string(&value));
                     }
                     let editor = self.clone();
                     let display = display.clone();
-                    button.connect_font_set(move |value| {
-                        if let Some(font) = value.font() {
+                    button.connect_font_desc_notify(move |value| {
+                        if let Some(font) = value.font_desc() {
                             editor.set(field, Selection::Set(font.to_string()), &display);
                         }
                     });
@@ -449,16 +449,6 @@ impl Editor {
                 } else {
                     let mut lines = destinations;
                     lines.extend(plan.notes);
-                    if let Some(Selection::Set(id)) = self.pending.borrow().get("gtk-theme")
-                        && let Some(theme) = self.catalog[0].iter().find(|entry| entry.id == *id)
-                    {
-                        if !theme.gtk3 {
-                            lines.push("This theme has no GTK 3 stylesheet. GTK 3 apps may fall back to their default theme.".into());
-                        }
-                        if !theme.gtk4 {
-                            lines.push("This theme has no GTK 4 stylesheet. GTK 4 apps may fall back to their default theme.".into());
-                        }
-                    }
                     display.details.set_text(&lines.join("\n"));
                 }
             }
@@ -567,8 +557,6 @@ impl Editor {
         let editor = self.clone();
         let display_for_save = display.clone();
         save.connect_clicked(move |widget| {
-            let dialog = chooser(widget, gtk::FileChooserAction::Save, "Save Swatch profile");
-            dialog.set_current_name("appearance.swatch");
             let snapshot = editor.snapshot.borrow();
             let mut entries: Entries = settings::fields()
                 .filter(|field| snapshot.available(field))
@@ -580,28 +568,28 @@ impl Editor {
                 .collect();
             entries.extend(editor.pending.borrow().clone());
             let status = display_for_save.status.downgrade();
-            connect_file(&dialog, move |path| {
+            choose_file(widget, true, move |path| {
                 report(
                     &status,
-                    crate::profile::write(&path, &entries).map(|()| "Profile saved.".into()),
+                    path.and_then(|path| crate::profile::write(&path, &entries))
+                        .map(|()| "Profile saved.".into()),
                 );
             });
-            dialog.show();
         });
         let editor = self.clone();
         let display = display.clone();
         load.connect_clicked(move |widget| {
-            let dialog = chooser(widget, gtk::FileChooserAction::Open, "Open Swatch profile");
             let editor = editor.clone();
             let status = display.status.downgrade();
-            connect_file(&dialog, move |path| match crate::profile::read(&path) {
-                Ok(entries) => {
-                    editor.pending.borrow_mut().extend(entries);
-                    editor.render("Profile loaded into pending changes.");
+            choose_file(widget, false, move |path| {
+                match path.and_then(|path| crate::profile::read(&path)) {
+                    Ok(entries) => {
+                        editor.pending.borrow_mut().extend(entries);
+                        editor.render("Profile loaded into pending changes.");
+                    }
+                    Err(error) => report(&status, Err(error)),
                 }
-                Err(error) => report(&status, Err(error)),
             });
-            dialog.show();
         });
         let editor = self.clone();
         reset.connect_clicked(move |widget| editor.selection_dialog(widget, true));
@@ -613,7 +601,7 @@ impl Editor {
 
     fn selection_dialog(self: &Rc<Self>, origin: &gtk::Button, reset: bool) {
         let parent = origin.root().and_downcast::<gtk::Window>();
-        let dialog = gtk::Dialog::builder()
+        let dialog = gtk::Window::builder()
             .title(if reset {
                 "Stage preference resets"
             } else {
@@ -623,8 +611,6 @@ impl Editor {
             .default_height(440)
             .build();
         dialog.set_transient_for(parent.as_ref());
-        dialog.add_button("Cancel", gtk::ResponseType::Cancel);
-        dialog.add_button("Stage selected", gtk::ResponseType::Accept);
         let fields = gtk::Box::new(gtk::Orientation::Vertical, 8);
         fields.set_margin_top(16);
         fields.set_margin_bottom(16);
@@ -656,48 +642,80 @@ impl Editor {
             .vexpand(true)
             .child(&fields)
             .build();
-        dialog.content_area().append(&scroll);
-        let editor = self.clone();
-        dialog.connect_response(move |dialog, response| {
-            if response == gtk::ResponseType::Accept {
-                for (id, check, selection) in &selections {
-                    if check.is_active() {
-                        editor
-                            .pending
-                            .borrow_mut()
-                            .insert((*id).to_owned(), selection.clone());
-                    }
-                }
-                editor.render(if reset {
-                    "Reset choices are staged."
-                } else {
-                    "Sync choices are staged."
-                });
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        let actions = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .halign(gtk::Align::End)
+            .margin_bottom(16)
+            .margin_end(16)
+            .build();
+        let cancel = gtk::Button::with_label("Cancel");
+        let stage = gtk::Button::with_label("Stage selected");
+        stage.add_css_class("suggested-action");
+        actions.append(&cancel);
+        actions.append(&stage);
+        content.append(&scroll);
+        content.append(&actions);
+        dialog.set_child(Some(&content));
+        let window = dialog.downgrade();
+        cancel.connect_clicked(move |_| {
+            if let Some(window) = window.upgrade() {
+                window.close();
             }
-            dialog.close();
+        });
+        let window = dialog.downgrade();
+        let editor = self.clone();
+        stage.connect_clicked(move |_| {
+            for (id, check, selection) in &selections {
+                if check.is_active() {
+                    editor
+                        .pending
+                        .borrow_mut()
+                        .insert((*id).to_owned(), selection.clone());
+                }
+            }
+            editor.render(if reset {
+                "Reset choices are staged."
+            } else {
+                "Sync choices are staged."
+            });
+            if let Some(window) = window.upgrade() {
+                window.close();
+            }
         });
         dialog.present();
     }
 }
 
-fn chooser(
+fn choose_file(
     parent: &gtk::Button,
-    action: gtk::FileChooserAction,
-    title: &str,
-) -> gtk::FileChooserNative {
-    let window = parent.root().and_downcast::<gtk::Window>();
-    gtk::FileChooserNative::new(Some(title), window.as_ref(), action, None, None)
-}
-
-fn connect_file(dialog: &gtk::FileChooserNative, f: impl Fn(PathBuf) + 'static) {
-    dialog.connect_response(move |dialog, response| {
-        if response == gtk::ResponseType::Accept
-            && let Some(path) = dialog.file().and_then(|file| file.path())
-        {
-            f(path);
-        }
-        dialog.destroy();
-    });
+    save: bool,
+    callback: impl FnOnce(Result<PathBuf, String>) + 'static,
+) {
+    let parent = parent.root().and_downcast::<gtk::Window>();
+    let title = if save {
+        "Save Swatch profile"
+    } else {
+        "Open Swatch profile"
+    };
+    let dialog = gtk::FileDialog::builder().title(title).modal(true).build();
+    let finished = move |result: Result<gio::File, glib::Error>| match result {
+        Ok(file) => callback(
+            file.path()
+                .ok_or_else(|| "Choose a local profile file.".into()),
+        ),
+        Err(error)
+            if error.matches(gtk::DialogError::Dismissed)
+                || error.matches(gtk::DialogError::Cancelled) => {}
+        Err(error) => callback(Err(error.to_string())),
+    };
+    if save {
+        dialog.set_initial_name(Some("appearance.swatch"));
+        dialog.save(parent.as_ref(), gio::Cancellable::NONE, finished);
+    } else {
+        dialog.open(parent.as_ref(), gio::Cancellable::NONE, finished);
+    }
 }
 
 fn report(label: &glib::WeakRef<gtk::Label>, result: Result<String, String>) {

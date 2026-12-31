@@ -5,4 +5,4 @@ edition = "2024"
 rust-version = "1.89"
 
 [dependencies]
-gtk = { package = "gtk4", version = "0.10" }
+gtk = { package = "gtk4", version = "0.10", features = ["v4_10"] }

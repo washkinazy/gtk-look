@@ -146,7 +146,7 @@ pub const TYPOGRAPHY: &[Field] = &[
         Input::Choice(&["rgba", "rgb", "bgr", "vrgb", "vbgr"]),
         Some((INTERFACE, "font-rgba-order")),
         Some("gtk-xft-rgba"),
-        Some("gtk-xft-rgba")
+        None
     ),
 ];
 
@@ -359,6 +359,13 @@ impl Field {
             }
             "font-hinting" => format!("hint{value}"),
             "font-rgba-order" if value == "rgba" => "rgb".into(),
+            _ if matches!(self.input, Input::Text | Input::Font) => {
+                let file = glib::KeyFile::new();
+                file.set_string("Settings", "value", value);
+                file.value("Settings", "value")
+                    .expect("string was set")
+                    .to_string()
+            }
             _ => value.to_owned(),
         }
     }
@@ -379,6 +386,13 @@ impl Field {
                 .map(|v| (v / 1024).to_string())
                 .unwrap_or_else(|_| value.to_owned()),
             "font-hinting" => value.strip_prefix("hint").unwrap_or(value).to_owned(),
+            _ if matches!(self.input, Input::Text | Input::Font) => {
+                let file = glib::KeyFile::new();
+                file.set_value("Settings", "value", value);
+                file.string("Settings", "value")
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|_| value.into())
+            }
             _ => value.to_owned(),
         }
     }
@@ -396,6 +410,7 @@ impl Field {
             (true, _, _) if self.id == "font-antialiasing" => {
                 "GSettings, GTK 3 and GTK 4 antialiasing flag".into()
             }
+            (true, true, false) => "GSettings, GTK 3".into(),
             (true, _, _) => "GSettings".into(),
             (false, true, true) => "GTK 3 and GTK 4 settings files".into(),
             (false, true, false) => "GTK 3 settings file".into(),
@@ -524,6 +539,57 @@ impl Snapshot {
         self.settings.contains_key(field.id) || field.gsettings.is_none()
     }
 
+    fn validate_theme(
+        &self,
+        field: &Field,
+        value: &str,
+        notes: &mut Vec<String>,
+    ) -> Result<(), String> {
+        use crate::discovery::{Kind, discover};
+        let (kind, defaults): (Kind, &[&str]) = match field.id {
+            "gtk-theme" => (Kind::Theme, &["Adwaita", "Default", "HighContrast"]),
+            "icon-theme" => (Kind::Icon, &["Adwaita", "hicolor"]),
+            "cursor-theme" => (Kind::Cursor, &["default", "Adwaita"]),
+            "sound-theme" => (Kind::Sound, &["freedesktop"]),
+            _ => return Ok(()),
+        };
+        if matches!(value, "." | "..") || value.contains(['/', '\\']) {
+            return Err(format!(
+                "{} requires a theme ID without path components",
+                field.label
+            ));
+        }
+        if defaults.contains(&value) {
+            return Ok(());
+        }
+        if let Some(selected) = discover(kind).into_iter().find(|entry| entry.id == value) {
+            if field.id == "gtk-theme" {
+                if !selected.gtk3 {
+                    notes.push(format!(
+                        "{value} has no GTK 3 stylesheet. GTK 3 may use its default theme."
+                    ));
+                }
+                if !selected.gtk4 {
+                    notes.push(format!(
+                        "{value} has no GTK 4 stylesheet. GTK 4 may use its default theme."
+                    ));
+                }
+            }
+            return Ok(());
+        }
+        if self.current(field).as_deref() == Some(value) {
+            notes.push(format!(
+                "{} {value:?} is configured but was not found in the theme search paths.",
+                field.label
+            ));
+            return Ok(());
+        }
+        Err(format!(
+            "{} {value:?} is not installed in the theme search paths",
+            field.label
+        ))
+    }
+
     pub fn plan(&self, selection: &BTreeMap<String, Selection>) -> Result<Plan, String> {
         let mut changes = Vec::new();
         let mut file_edits: [Vec<(&str, Option<String>)>; 2] = [Vec::new(), Vec::new()];
@@ -535,6 +601,9 @@ impl Snapshot {
                 Selection::Set(value) => (Some(value.as_str()), Some(field.typed(value)?)),
                 Selection::Reset => (None, None),
             };
+            if let Some(value) = value {
+                self.validate_theme(field, value, &mut notes)?;
+            }
             if let Some((schema, key)) = field.gsettings {
                 let store = self
                     .settings
@@ -613,6 +682,28 @@ impl Snapshot {
                     }
                 }
             }
+        }
+
+        if let Some(antialiasing) = selection.get("font-antialiasing") {
+            let subpixel = find_field("font-rgba-order").expect("subpixel order is defined");
+            let order = selection.get(subpixel.id);
+            let value = match antialiasing {
+                Selection::Set(value) if value == "rgba" => match order {
+                    Some(Selection::Set(value)) => Some(subpixel.file_value(value)),
+                    Some(Selection::Reset) => None,
+                    None => Some(
+                        subpixel
+                            .file_value(&self.current(subpixel).unwrap_or_else(|| "rgb".into())),
+                    ),
+                },
+                Selection::Set(_) => Some("none".into()),
+                Selection::Reset => match order {
+                    Some(Selection::Set(value)) => Some(subpixel.file_value(value)),
+                    _ => None,
+                },
+            };
+            file_edits[0].retain(|(key, _)| *key != "gtk-xft-rgba");
+            file_edits[0].push(("gtk-xft-rgba", value));
         }
 
         for (edits, file) in file_edits.into_iter().zip(&self.files) {
@@ -704,7 +795,11 @@ impl Change {
         }
     }
 
-    fn execute(&self, undo: bool) -> Result<(), String> {
+    fn execute(
+        &self,
+        undo: bool,
+        file_version: Option<&IniSnapshot>,
+    ) -> Result<Option<IniSnapshot>, String> {
         self.check(undo)?;
         match self {
             Self::GSettings { start, end } => {
@@ -713,18 +808,29 @@ impl Change {
                 } else {
                     (&start.user, end)
                 };
-                start.replace(expected.as_ref(), next.as_ref())
+                start.replace(expected.as_ref(), next.as_ref())?;
+                Ok(None)
             }
-            Self::File { start, end, .. } => if undo {
-                let current = IniSnapshot::read(start.path())?;
-                if current.bytes() != Some(end.as_slice()) {
-                    return Err(format!("{} changed since Apply", start.path().display()));
-                }
-                current.apply(start.bytes())
-            } else {
-                start.apply(Some(end))
+            Self::File { start, end, .. } => {
+                let read_snapshot;
+                let current = match file_version {
+                    Some(snapshot) => snapshot,
+                    None if undo => {
+                        read_snapshot = IniSnapshot::read(start.path())?;
+                        if read_snapshot.bytes() != Some(end.as_slice()) {
+                            return Err(format!("{} changed since Apply", start.path().display()));
+                        }
+                        &read_snapshot
+                    }
+                    None => start,
+                };
+                let next = if undo {
+                    start.bytes()
+                } else {
+                    Some(end.as_slice())
+                };
+                current.apply(next).map(Some)
             }
-            .map(|_| ()),
         }
     }
 
@@ -819,32 +925,35 @@ impl Plan {
             .map_err(|err| format!("Could not lock settings: {err}"))?;
         let _lock = SettingsLock(lock);
 
-        let mut ordered: Vec<_> = self.changes.iter().collect();
+        let mut ordered: Vec<_> = (0..self.changes.len()).collect();
         if undo {
             ordered.reverse();
         }
-        for change in &ordered {
-            change.check(undo)?;
+        for &index in &ordered {
+            self.changes[index].check(undo)?;
         }
-        let mut applied: Vec<&Change> = Vec::new();
-        for change in ordered {
-            if let Err(error) = change.execute(undo) {
-                let mut failures = Vec::new();
-                for applied in applied.into_iter().rev() {
-                    if let Err(error) = applied.execute(!undo) {
-                        failures.push(error);
-                    }
+        let mut applied = Vec::new();
+        for index in ordered {
+            match self.changes[index].execute(undo, None) {
+                Ok(receipt) => applied.push((index, receipt)),
+                Err(error) => {
+                    let failures: Vec<_> = applied
+                        .into_iter()
+                        .rev()
+                        .filter_map(|(index, receipt)| {
+                            self.changes[index].execute(!undo, receipt.as_ref()).err()
+                        })
+                        .collect();
+                    return if failures.is_empty() {
+                        Err(format!("{error}. Earlier changes were restored."))
+                    } else {
+                        Err(format!(
+                            "{error}. Recovery also failed: {}",
+                            failures.join("; ")
+                        ))
+                    };
                 }
-                return if failures.is_empty() {
-                    Err(format!("{error}. Earlier changes were restored."))
-                } else {
-                    Err(format!(
-                        "{error}. Recovery also failed: {}",
-                        failures.join("; ")
-                    ))
-                };
             }
-            applied.push(change);
         }
         Ok(())
     }

@@ -306,3 +306,45 @@ fn synchronizing_the_configured_value_repairs_file_drift_only() {
     assert_eq!(fs::read(fixture.ini(3)).unwrap(), original_gtk3);
     assert_eq!(fs::read(fixture.ini(4)).unwrap(), original_gtk4);
 }
+
+#[test]
+fn partial_undo_reapplies_files_restored_before_a_failure() {
+    let fixture = Fixture::new();
+    let original = b"[Settings]\ngtk-error-bell=true\n";
+    let applied = b"[Settings]\ngtk-error-bell=false\n";
+    fixture.write(3, original);
+    fixture.write(4, original);
+
+    let plan = fixture
+        .snapshot(None)
+        .plan(&set("error-bell", "false"))
+        .unwrap();
+    plan.apply().unwrap();
+    fs::set_permissions(fixture.ini(3), fs::Permissions::from_mode(0o444)).unwrap();
+
+    let error = plan.undo().unwrap_err();
+    assert!(error.contains("Earlier changes were restored."), "{error}");
+    assert_eq!(fs::read(fixture.ini(3)).unwrap(), applied);
+    assert_eq!(fs::read(fixture.ini(4)).unwrap(), applied);
+}
+
+#[test]
+fn literal_backslashes_round_trip_through_gtk_keyfiles() {
+    let fixture = Fixture::new();
+    let prefs = fixture.isolated_gsettings();
+    let (_, settings) = &prefs;
+    let wanted = r"Family\sName 11";
+    fixture
+        .snapshot(Some(&prefs))
+        .plan(&set("font-name", wanted))
+        .unwrap()
+        .apply()
+        .unwrap();
+    assert_eq!(settings.string("font-name"), wanted);
+    for gtk in [3, 4] {
+        let file = glib::KeyFile::new();
+        file.load_from_file(fixture.ini(gtk), glib::KeyFileFlags::NONE)
+            .unwrap();
+        assert_eq!(file.string("Settings", "gtk-font-name").unwrap(), wanted);
+    }
+}

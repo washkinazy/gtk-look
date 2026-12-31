@@ -33,7 +33,7 @@ The recipes share the Cargo downloads and compilation outputs under
 `target/podman/`. The first invocation builds the dev image and fetches
 locked Cargo dependencies. Later invocations reuse the image layers and
 the Cargo caches. `just run` builds in the container and starts the resulting
-binary on the host, where it uses the host's GTK runtime and desktop settings.
+binary on the host, where it uses the host's GTK 4.10 or newer runtime and desktop settings.
 
 Launch Swatch from your graphical session. The GTK tabs read the `[Settings]`
 section of `settings.ini` in GTK 3 and GTK 4's directories under
