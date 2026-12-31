@@ -3,6 +3,9 @@ name: Release Swatch
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
   workflow_dispatch:
 
 permissions:
@@ -29,41 +32,66 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
-          markdown=false
-          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}"; then
-            markdown=$(python3 scripts/release-only.py "$BEFORE" "$GITHUB_SHA")
+          docs_only=false
+          if [ -z "$BEFORE" ]; then
+            BEFORE=$(git rev-parse "$GITHUB_SHA^")
           fi
-          echo "markdown=$markdown" >> "$GITHUB_OUTPUT"
+          if git cat-file -e "$BEFORE^{commit}"; then
+            docs_only=$(python3 scripts/release-only.py "$BEFORE" "$GITHUB_SHA")
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
       - name: Check release credentials
-        if: steps.diff.outputs.markdown != 'true'
+        if: steps.diff.outputs.docs_only != 'true'
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
         run: test -n "$RELEASE_TOKEN"
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
-        if: steps.diff.outputs.markdown != 'true'
+        if: steps.diff.outputs.docs_only != 'true'
         id: release
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
       - name: Enable auto-merge for the generated version PR
-        if: steps.diff.outputs.markdown != 'true'
+        if: steps.diff.outputs.docs_only != 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           GH_REPO: ${{ github.repository }}
           GH_REPO_OWNER_ID: ${{ github.event.repository.owner.id }}
         run: python3 scripts/auto-merge-release.py
 
+  copr:
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    uses: ./.github/workflows/copr.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets:
+      COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+
   assets:
-    name: Attach Fedora release assets
+    name: Attach ${{ matrix.platform }} release assets
     needs: release
     if: needs.release.outputs.created == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fedora: "45"
+            platform: fedora45
+            binary-dir: target/podman/build/release
+          - fedora: rawhide
+            platform: fedora-rawhide
+            binary-dir: target/podman/rawhide/build/release
     env:
       RELEASE_TAG: ${{ needs.release.outputs.tag }}
+      SWATCH_FEDORA: ${{ matrix.fedora }}
+      RELEASE_PLATFORM: ${{ matrix.platform }}
+      BINARY_DIR: ${{ matrix.binary-dir }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,7 +107,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          archive="swatch-${RELEASE_TAG}-fedora45-x86_64.tar.gz"
-          tar -czf "$archive" -C target/podman/build/release swatch -C "$GITHUB_WORKSPACE" swatch.desktop
+          archive="swatch-${RELEASE_TAG}-${RELEASE_PLATFORM}-x86_64.tar.gz"
+          tar -czf "$archive" -C "$BINARY_DIR" swatch -C "$GITHUB_WORKSPACE" swatch.desktop
           sha256sum "$archive" > "$archive.sha256"
           gh release upload "$RELEASE_TAG" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" --clobber

@@ -13,10 +13,57 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    name: CI
+  classify:
+    name: Select checks
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+      build: ${{ steps.diff.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select required checks
+        id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RELEASE_PR: >-
+            ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.id == github.event.repository.owner.id && github.head_ref == 'release-please--branches--main' && contains(github.event.pull_request.labels.*.name, 'autorelease: pending') }}
+        run: |
+          docs_only=false
+          build=true
+          if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+            docs_only=$(python3 scripts/release-only.py "$BASE_SHA" "$HEAD_SHA" --pr)
+            if [ "$docs_only" = true ]; then
+              build=false
+            elif [ "$RELEASE_PR" = true ] &&
+                 [ "$(python3 scripts/release-only.py "$BASE_SHA" "$HEAD_SHA" --pr --release-only)" = true ]; then
+              build=false
+            fi
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+      - name: Test CI selection
+        if: steps.diff.outputs.docs_only != 'true'
+        run: python3 -B scripts/test-ci-selection.py
+      - name: Verify version metadata
+        if: steps.diff.outputs.docs_only != 'true'
+        run: python3 scripts/check-version.py
+
+  check:
+    name: Fedora ${{ matrix.fedora }}
+    needs: classify
+    if: needs.classify.outputs.build == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ['45', rawhide]
+    env:
+      SWATCH_FEDORA: ${{ matrix.fedora }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,18 +72,43 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes just desktop-file-utils
-      - run: python3 scripts/check-version.py
       - run: just check
       - run: just test
       - name: Verify release installation and removal
         run: |
           export XDG_DATA_HOME="$RUNNER_TEMP/swatch-install"
           desktop="$XDG_DATA_HOME/applications/swatch.desktop"
+          build_dir=target/podman/build
+          if [ "$SWATCH_FEDORA" = rawhide ]; then
+            build_dir=target/podman/rawhide/build
+          fi
           just install
           test -x "$HOME/.local/bin/swatch"
-          cmp target/podman/build/release/swatch "$HOME/.local/bin/swatch"
+          cmp "$build_dir/release/swatch" "$HOME/.local/bin/swatch"
           cmp swatch.desktop "$desktop"
           desktop-file-validate "$desktop"
           just uninstall
           test ! -e "$HOME/.local/bin/swatch"
           test ! -e "$desktop"
+      - name: Build and test the RPM
+        run: just rpm-check
+
+  ci:
+    name: CI
+    if: always()
+    needs: [classify, check]
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Require all applicable checks
+        env:
+          CLASSIFY: ${{ needs.classify.result }}
+          DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
+          BUILD_REQUIRED: ${{ needs.classify.outputs.build }}
+          BUILD: ${{ needs.check.result }}
+        run: |
+          test "$CLASSIFY" = success
+          case "$DOCS_ONLY:$BUILD_REQUIRED" in
+            true:false|false:false) test "$BUILD" = skipped ;;
+            false:true) test "$BUILD" = success ;;
+            *) exit 1 ;;
+          esac

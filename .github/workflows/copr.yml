@@ -1,0 +1,59 @@
+name: Build Swatch in COPR
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      COPR_CONFIG:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing Swatch release tag to rebuild
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swatch-copr-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 15
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Validate release tag
+        shell: bash
+        run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - name: Install submission tools
+        run: dnf install -y git copr-cli python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - run: python3 scripts/check-version.py --tag "$RELEASE_TAG"
+      - name: Submit tagged sources to COPR
+        shell: bash
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+        run: |
+          set -euo pipefail
+          test -n "$COPR_CONFIG"
+          umask 077
+          config=$(mktemp)
+          trap 'rm -f "$config"' EXIT
+          printf '%s\n' "$COPR_CONFIG" > "$config"
+          copr-cli --config "$config" buildscm washkinazy/wayland-utils \
+            --chroot fedora-45-x86_64 --chroot fedora-rawhide-x86_64 \
+            --clone-url https://github.com/washkinazy/swatch.git \
+            --type git --commit "$RELEASE_TAG" --subdir packaging \
+            --spec swatch.spec --method rpkg --enable-net on --nowait
