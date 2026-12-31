@@ -9,13 +9,15 @@ to choose a look, preview it, and apply it across supported settings sources.
   font, and text scaling on one screen.
 - Show a live font and icon sample. Offer native GTK 3 and GTK 4 previews
   for widget and cursor behavior and indicate toolkit-specific themes.
-- Keep font rendering, desktop controls, profiles, and explicit resets under
-  **More options**. Put source views and compatibility tools in **Diagnostics**.
+- Keep **Look**, **Font rendering**, **Desktop controls**, and **Profiles and
+  reset** in top tabs. Stage sync and resets in **Profiles and reset**.
+  Put source views and compatibility tools in **Diagnostics**.
 
 ## Apply and recover
 
 - Apply the staged look in one action. Show the keys, destinations, and
-  values in **Details**. Refresh should reread sources and retain staged edits.
+  values in **Details**. Refresh should reread sources and retain the current
+  tab and staged edits.
 - Verify writes across GSettings and both GTK files where a mapping exists.
   Preserve unrelated keys and CSS, refuse stale writes, and offer in-session
   Undo that restores previous values and whether keys or files existed.

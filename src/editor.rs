@@ -15,7 +15,8 @@ type Entries = BTreeMap<String, Selection>;
 const PREVIEW_ICONS: [&str; 4] = ["folder", "document-open", "edit-copy", "user-trash"];
 
 pub struct Editor {
-    root: glib::WeakRef<gtk::Box>,
+    tabs: [glib::WeakRef<gtk::Box>; 4],
+    footer: glib::WeakRef<gtk::Box>,
     snapshot: RefCell<Snapshot>,
     pending: RefCell<Entries>,
     last: RefCell<Option<Plan>>,
@@ -25,8 +26,55 @@ pub struct Editor {
 
 pub fn panel(on_reload: impl Fn() + 'static) -> (gtk::Box, Rc<Editor>) {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let pages = gtk::Stack::builder()
+        .hhomogeneous(false)
+        .vhomogeneous(false)
+        .vexpand(true)
+        .build();
+    let tabs = [
+        ("look", "Look"),
+        ("font-rendering", "Font rendering"),
+        ("desktop-controls", "Desktop controls"),
+        ("profiles-reset", "Profiles and reset"),
+    ]
+    .map(|(id, name)| {
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(18)
+            .margin_top(20)
+            .margin_bottom(20)
+            .margin_start(24)
+            .margin_end(24)
+            .build();
+        let scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&content)
+            .build();
+        pages.add_titled(&scroll, Some(id), name);
+        content.downgrade()
+    });
+    let switcher = gtk::StackSwitcher::builder()
+        .stack(&pages)
+        .halign(gtk::Align::Center)
+        .margin_top(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    root.append(&switcher);
+    root.append(&pages);
+    root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let footer = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .margin_top(10)
+        .margin_bottom(10)
+        .margin_start(24)
+        .margin_end(24)
+        .build();
+    root.append(&footer);
     let editor = Rc::new(Editor {
-        root: root.downgrade(),
+        tabs,
+        footer: footer.downgrade(),
         snapshot: RefCell::new(Snapshot::read()),
         pending: RefCell::default(),
         last: RefCell::default(),
@@ -51,11 +99,28 @@ struct Display {
 
 impl Editor {
     fn render(self: &Rc<Self>, message: &str) {
-        let Some(root) = self.root.upgrade() else {
+        let [
+            Some(look_page),
+            Some(font_page),
+            Some(desktop_page),
+            Some(profiles_page),
+        ] = self.tabs.each_ref().map(glib::WeakRef::upgrade)
+        else {
             return;
         };
-        while let Some(child) = root.first_child() {
-            root.remove(&child);
+        let Some(footer) = self.footer.upgrade() else {
+            return;
+        };
+        for container in [
+            &look_page,
+            &font_page,
+            &desktop_page,
+            &profiles_page,
+            &footer,
+        ] {
+            while let Some(child) = container.first_child() {
+                container.remove(&child);
+            }
         }
 
         let details = gtk::Button::with_label("Details…");
@@ -64,26 +129,6 @@ impl Editor {
         let discard = gtk::Button::with_label("Discard");
         let undo = gtk::Button::with_label("Undo last apply");
         undo.set_visible(self.last.borrow().is_some());
-        let sync = gtk::Button::with_label("Stage sync…");
-        let editor = self.clone();
-        sync.connect_clicked(move |origin| editor.selection_dialog(origin, false));
-
-        let content = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(18)
-            .margin_top(20)
-            .margin_bottom(20)
-            .margin_start(24)
-            .margin_end(24)
-            .build();
-        root.append(
-            &gtk::ScrolledWindow::builder()
-                .hscrollbar_policy(gtk::PolicyType::Never)
-                .vexpand(true)
-                .child(&content)
-                .build(),
-        );
-
         let status = paragraph(message);
         status.set_accessible_role(gtk::AccessibleRole::Status);
         status.set_visible(!message.is_empty());
@@ -92,14 +137,6 @@ impl Editor {
         summary.set_accessible_role(gtk::AccessibleRole::Status);
         summary.add_css_class("heading");
         summary.set_hexpand(true);
-        let footer = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(6)
-            .margin_top(10)
-            .margin_bottom(10)
-            .margin_start(24)
-            .margin_end(24)
-            .build();
         let review_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         review_actions.append(&summary);
         review_actions.append(&undo);
@@ -108,9 +145,6 @@ impl Editor {
         review_actions.append(&apply);
         footer.append(&review_actions);
         footer.append(&status);
-        root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        root.append(&footer);
-
         let preview = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(18)
@@ -180,18 +214,17 @@ impl Editor {
         preview_section.append(&heading("Preview"));
         preview_section.append(&preview);
         let preview_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let preview_button = gtk::Button::with_label("Open GTK 4");
+        let gtk4_preview = gtk::Button::with_label("GTK 4");
         let editor = self.clone();
         let status = display.status.downgrade();
-        preview_button.connect_clicked(move |_| {
+        gtk4_preview.connect_clicked(move |_| {
             if let Err(error) = editor.open_preview()
                 && let Some(status) = status.upgrade()
             {
                 status.set_text(&error);
             }
         });
-        preview_actions.append(&preview_button);
-        let preview_button = gtk::Button::with_label("Open GTK 3");
+        let preview_button = gtk::Button::with_label("GTK 3");
         let editor = self.clone();
         let status = display.status.downgrade();
         preview_button.connect_clicked(move |_| {
@@ -222,15 +255,15 @@ impl Editor {
             );
         });
         preview_actions.append(&preview_button);
+        preview_actions.append(&gtk4_preview);
         preview_section.append(&preview_actions);
         preview_section.append(&toolkit_notice);
         look.append(&preview_section);
-        content.append(&look);
+        look_page.append(&look);
 
-        let secondary = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        for (title, fields) in [
-            ("Font rendering", settings::TYPOGRAPHY),
-            ("Desktop controls", settings::CONTROLS),
+        for (page, fields) in [
+            (&font_page, settings::TYPOGRAPHY),
+            (&desktop_page, settings::CONTROLS),
         ] {
             let rows = control_list();
             for field in fields
@@ -239,17 +272,9 @@ impl Editor {
             {
                 append_control(&rows, &self.control(field, &display, true));
             }
-            secondary.append(&gtk::Expander::builder().label(title).child(&rows).build());
+            page.append(&rows);
         }
-        secondary.append(&self.profile_panel(&display));
-        sync.set_halign(gtk::Align::Start);
-        secondary.append(&sync);
-        content.append(
-            &gtk::Expander::builder()
-                .label("More options")
-                .child(&secondary)
-                .build(),
-        );
+        profiles_page.append(&self.profile_panel(&display));
 
         let editor = self.clone();
         let status = display.status.downgrade();
@@ -697,13 +722,12 @@ impl Editor {
         entries
     }
 
-    fn profile_panel(self: &Rc<Self>, display: &Rc<Display>) -> gtk::Expander {
-        let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    fn profile_panel(self: &Rc<Self>, display: &Rc<Display>) -> gtk::Box {
+        let panel = gtk::Box::new(gtk::Orientation::Vertical, 12);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let save = gtk::Button::with_label("Save profile");
         let load = gtk::Button::with_label("Open profile");
-        let reset = gtk::Button::with_label("Stage resets…");
-        for button in [&save, &load, &reset] {
+        for button in [&save, &load] {
             actions.append(button);
         }
         panel.append(&self.named_profiles());
@@ -735,12 +759,18 @@ impl Editor {
                 }
             });
         });
+        let maintenance = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let sync = gtk::Button::with_label("Stage sync…");
+        let editor = self.clone();
+        sync.connect_clicked(move |origin| editor.selection_dialog(origin, false));
+        maintenance.append(&sync);
+        let reset = gtk::Button::with_label("Stage resets…");
         let editor = self.clone();
         reset.connect_clicked(move |widget| editor.selection_dialog(widget, true));
-        gtk::Expander::builder()
-            .label("Profiles and reset")
-            .child(&panel)
-            .build()
+        maintenance.append(&reset);
+        panel.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        panel.append(&maintenance);
+        panel
     }
 
     fn stage_profile(self: &Rc<Self>, loaded: profile::LoadedProfile, message: &str) {

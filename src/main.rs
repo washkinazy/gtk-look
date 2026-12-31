@@ -101,7 +101,7 @@ fn show_window(app: &gtk::Application) {
         .margin_end(16)
         .build();
     let back = gtk::Button::builder()
-        .label("Back to Look")
+        .label("Back to settings")
         .action_name("win.look")
         .build();
     diagnostic_bar.append(&back);
