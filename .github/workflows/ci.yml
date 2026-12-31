@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check and test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install recipe runner and desktop validator
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes just desktop-file-utils
+      - run: just check
+      - run: just test
+      - name: Verify release installation and removal
+        run: |
+          export XDG_DATA_HOME="$RUNNER_TEMP/swatch-install"
+          desktop="$XDG_DATA_HOME/applications/swatch.desktop"
+          just install
+          test -x "$HOME/.local/bin/swatch"
+          cmp target/podman/build/release/swatch "$HOME/.local/bin/swatch"
+          cmp swatch.desktop "$desktop"
+          desktop-file-validate "$desktop"
+          just uninstall
+          test ! -e "$HOME/.local/bin/swatch"
+          test ! -e "$desktop"

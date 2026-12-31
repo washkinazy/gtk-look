@@ -32,8 +32,10 @@ what GTK uses in your desktop session. Reopen Swatch to take a fresh snapshot.
 
 ## Local installation
 
-`just install` builds a release directly on the host. On Fedora this requires
-Rust 1.89 or newer, a C linker, pkg-config, and `gtk4-devel`.
+`just install` builds the optimized release in Podman using the same caches as
+the development recipes. It installs the binary to `~/.local/bin/swatch` and
+the desktop entry to
+`${XDG_DATA_HOME:-$HOME/.local/share}/applications/swatch.desktop`.
 
 ```sh
 just install

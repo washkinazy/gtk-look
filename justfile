@@ -1,10 +1,9 @@
 set positional-arguments
 
-build:
-    cargo build --release --locked --target-dir target
+build: (_cargo "build" "--release" "--locked")
 
 install: build
-    install -Dm755 target/release/swatch "$HOME/.local/bin/swatch"
+    install -Dm755 target/podman/build/release/swatch "$HOME/.local/bin/swatch"
     install -Dm644 swatch.desktop "${XDG_DATA_HOME:-$HOME/.local/share}/applications/swatch.desktop"
 
 uninstall:

@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    name: Build draft release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify tag matches Cargo version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Install recipe runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes just
+      - run: just build
+      - name: Package release files
+        run: |
+          archive="swatch-${GITHUB_REF_NAME}-fedora45-x86_64.tar.gz"
+          tar -czf "$archive" -C target/podman/build/release swatch -C "$GITHUB_WORKSPACE" swatch.desktop
+          sha256sum "$archive" > "$archive.sha256"
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="swatch-${GITHUB_REF_NAME}-fedora45-x86_64.tar.gz"
+          gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Swatch $GITHUB_REF_NAME"
