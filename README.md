@@ -12,8 +12,9 @@ GTK files or **Stage resets** to clear selected overrides.
 
 - Use **Compare** to see GSettings, both toolkit files, and GTK 4’s current
   values side by side. It flags disagreements and includes the portal’s color
-  preference. **Refresh** rereads the stored settings without dropping staged
-  changes in **Appearance**.
+  preference. **Refresh** in Compare and **Refresh settings** in Appearance
+  reread the sources and update the plan while keeping staged edits. Review
+  the updated plan before applying. **Discard changes** clears the staged edits.
 - Adjust color preference, widget and icon themes, cursors, and fonts.
 - Open a GTK 3 or GTK 4 window to preview widgets, icons, cursors, and
   fonts before applying changes. The GTK 3 preview and effective-settings

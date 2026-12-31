@@ -38,7 +38,10 @@ impl Comparison {
         let heading = label("Appearance sources", false);
         heading.add_css_class("title-2");
         heading.set_hexpand(true);
-        let refresh = gtk::Button::with_label("Refresh");
+        let refresh = gtk::Button::builder()
+            .label("Refresh")
+            .action_name("win.refresh-settings")
+            .build();
         header.append(&heading);
         header.append(&refresh);
         panel.append(&header);
@@ -107,9 +110,6 @@ impl Comparison {
             portal_label,
             rows,
         });
-
-        let refresh_target = comparison.clone();
-        refresh.connect_clicked(move |_| refresh_target.refresh());
 
         let portal_target = Rc::downgrade(&comparison);
         observation::watch_color_preference(&panel, move |value| {
