@@ -247,7 +247,7 @@ pub fn panel() -> gtk::Box {
 
     let directory = glib::user_config_dir().join("swatch").join("exports");
     panel.append(&wrapped_label(&format!(
-        "Files are staged under {}.",
+        "Exported files are under {}.",
         directory.display()
     )));
     let kinds = ExportKind::ALL.map(|(_, name)| name);

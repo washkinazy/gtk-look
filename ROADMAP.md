@@ -5,25 +5,25 @@ to choose a look, preview it, and apply it across supported settings sources.
 
 ## Choose a look
 
-- Put widget theme, color preference, icons, cursor theme and size, all font
-  choices, and text scaling on the left of Look, with previews on the right.
-- Show a live font and icon sample. Offer native GTK 3 and GTK 4 previews
-  for widget and cursor behavior and indicate toolkit-specific themes.
-- Keep **Look**, **Font rendering**, **Desktop controls**, and **Profiles and
-  reset** in top tabs. Stage sync and resets in **Profiles and reset**.
-  Put source views and compatibility tools in **Diagnostics**.
+- Put widget theme, color preference, icons, and cursor theme and size on the
+  left of Look, with previews on the right.
+- Keep font choices and text scaling above rendering controls in **Fonts**,
+  with a live sample beside each font picker.
+- Offer native GTK 3 and GTK 4 previews for widget and cursor behavior
+  and indicate toolkit-specific themes.
+- Keep **Look**, **Fonts**, **Desktop controls**, and **Profiles** in top
+  tabs. Put source views and compatibility tools in **Diagnostics**.
 
 ## Apply and recover
 
-- Apply the staged look in one action. Show the keys, destinations, and
-  values in **Details**. Refresh should reread sources and retain the current
-  tab and staged edits.
+- Apply selections in one action. Show the keys, destinations, and values
+  in **Details**. **Discard** clears selections. **Refresh** rereads sources
+  and keeps the current tab and selections.
 - Verify writes across GSettings and both GTK files where a mapping exists.
   Preserve unrelated keys and CSS, refuse stale writes, and offer in-session
   Undo that restores previous values and whether keys or files existed.
-- Retire GTK 2 export and sound settings. Leave existing user files and
-  sound values in place. Load supported fields from older profiles and
-  report any retired fields skipped.
+- Limit this workflow to GTK 3, GTK 4, and supported GSettings keys. Preserve
+  existing GTK 2 files and sound values.
 
 ## Validate on a desktop
 

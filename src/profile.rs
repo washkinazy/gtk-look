@@ -1,9 +1,9 @@
 //! Swatch profile v1 is UTF-8 text with `[Profile]` and `version=1`.
-//! `[Settings]` entries contain the intended values, and `[Reset]` entries
-//! contain `key=true`. Full-line `#` and `;` comments are supported. Values
+//! `[Settings]` entries contain selected values. Full-line `#` and `;`
+//! comments are supported. Values
 //! are literal, with no quoting, escaping, or inline comment interpretation.
 
-use crate::settings::{Selection, find_field};
+use crate::settings::find_field;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -11,7 +11,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-pub type Entries = BTreeMap<String, Selection>;
+pub type Entries = BTreeMap<String, String>;
 
 #[derive(Debug)]
 pub struct LoadedProfile {
@@ -39,7 +39,6 @@ const RETIRED_SETTINGS: &[&str] = &[
 enum Group {
     Profile,
     Settings,
-    Reset,
 }
 
 pub fn read(path: &Path) -> Result<LoadedProfile, String> {
@@ -193,7 +192,6 @@ fn decode(text: &str) -> Result<LoadedProfile, String> {
             let next = match trimmed {
                 "[Profile]" => Group::Profile,
                 "[Settings]" => Group::Settings,
-                "[Reset]" => Group::Reset,
                 _ => return Err(invalid("unknown section")),
             };
             if !groups.insert(next) {
@@ -218,24 +216,13 @@ fn decode(text: &str) -> Result<LoadedProfile, String> {
             return Err(invalid(&format!("repeated setting: {key}")));
         }
         if RETIRED_SETTINGS.contains(&key) {
-            if group == Group::Reset && value.trim() != "true" {
-                return Err(invalid("reset entries must equal true"));
-            }
             skipped.push(key.to_owned());
             continue;
         }
 
         let field = find_field(key).ok_or_else(|| invalid(&format!("unknown setting: {key:?}")))?;
-        let selection = match group {
-            Group::Settings => {
-                field.validate(value).map_err(|error| invalid(&error))?;
-                Selection::Set(value.to_owned())
-            }
-            Group::Reset if value.trim() == "true" => Selection::Reset,
-            Group::Reset => return Err(invalid("reset entries must equal true")),
-            Group::Profile => unreachable!("handled the profile header"),
-        };
-        entries.insert(key.to_owned(), selection);
+        field.validate(value).map_err(|error| invalid(&error))?;
+        entries.insert(key.to_owned(), value.to_owned());
     }
     match version {
         Some(VERSION) => Ok(LoadedProfile { entries, skipped }),
@@ -246,25 +233,15 @@ fn decode(text: &str) -> Result<LoadedProfile, String> {
 
 fn encode(entries: &Entries) -> Result<String, String> {
     let mut settings = String::new();
-    let mut resets = String::new();
-    for (id, selection) in entries {
+    for (id, value) in entries {
         let field = find_field(id).ok_or_else(|| format!("Unknown setting: {id:?}"))?;
-        match selection {
-            Selection::Set(value) => {
-                field.validate(value)?;
-                settings.push_str(&format!("{id}={value}\n"));
-            }
-            Selection::Reset => resets.push_str(&format!("{id}=true\n")),
-        }
+        field.validate(value)?;
+        settings.push_str(&format!("{id}={value}\n"));
     }
     let mut text = format!("[Profile]\nversion={VERSION}\n");
     if !settings.is_empty() {
         text.push_str("\n[Settings]\n");
         text.push_str(&settings);
-    }
-    if !resets.is_empty() {
-        text.push_str("\n[Reset]\n");
-        text.push_str(&resets);
     }
     Ok(text)
 }
@@ -336,16 +313,13 @@ mod tests {
     }
 
     #[test]
-    fn profile_round_trip_preserves_literal_values_and_resets() {
+    fn profile_round_trip_preserves_literal_values_and_no_preference() {
         let fixture = Fixture::new();
         let path = fixture.0.join("appearance.ini");
         let entries = Entries::from([
-            ("color-scheme".into(), Selection::Set("prefer-dark".into())),
-            ("cursor-size".into(), Selection::Reset),
-            (
-                "font-name".into(),
-                Selection::Set("Écriture #2=Mono; 12".into()),
-            ),
+            ("color-scheme".into(), "default".into()),
+            ("cursor-size".into(), "24".into()),
+            ("font-name".into(), "Écriture #2=Mono; 12".into()),
         ]);
         write(&path, &entries).unwrap();
         assert_eq!(read(&path).unwrap().entries, entries);
@@ -382,12 +356,8 @@ mod tests {
                 "repeated setting",
             ),
             (
-                "[Profile]\nversion=1\n[Settings]\ncursor-size=24\n[Reset]\ncursor-size=true\n",
-                "repeated setting",
-            ),
-            (
-                "[Profile]\nversion=1\n[Reset]\ncursor-size=false\n",
-                "must equal true",
+                "[Profile]\nversion=1\n[Reset]\ncursor-size=true\n",
+                "unknown section",
             ),
         ] {
             assert!(decode(profile).unwrap_err().contains(expected), "{profile}");
@@ -399,14 +369,14 @@ mod tests {
         let loaded = decode(concat!(
             "[Profile]\nversion=1\n",
             "[Settings]\nfont-name=Sans 13\nsound-theme=freedesktop\nevent-sounds=true\n",
-            "[Reset]\ncursor-size=true\ninput-feedback-sounds=true\naudible-bell=true\n",
+            "cursor-size=30\ninput-feedback-sounds=true\naudible-bell=true\n",
         ))
         .unwrap();
         assert_eq!(
             loaded.entries,
             Entries::from([
-                ("font-name".into(), Selection::Set("Sans 13".into())),
-                ("cursor-size".into(), Selection::Reset),
+                ("font-name".into(), "Sans 13".into()),
+                ("cursor-size".into(), "30".into()),
             ])
         );
         assert_eq!(
@@ -425,11 +395,9 @@ mod tests {
             )
         );
         assert!(
-            decode(
-                "[Profile]\nversion=1\n[Settings]\nevent-sounds=true\n[Reset]\nevent-sounds=true\n"
-            )
-            .unwrap_err()
-            .contains("repeated setting")
+            decode("[Profile]\nversion=1\n[Settings]\nevent-sounds=true\nevent-sounds=true\n")
+                .unwrap_err()
+                .contains("repeated setting")
         );
     }
 
@@ -449,7 +417,7 @@ mod tests {
         assert!(
             write(
                 &invalid,
-                &Entries::from([("cursor-size".into(), Selection::Set("999".into()))]),
+                &Entries::from([("cursor-size".into(), "999".into())]),
             )
             .is_err()
         );
@@ -473,8 +441,7 @@ mod tests {
             directory: fixture.0.join("profiles"),
         };
         assert!(library.names().unwrap().is_empty());
-        let contents =
-            Entries::from([("color-scheme".into(), Selection::Set("prefer-dark".into()))]);
+        let contents = Entries::from([("color-scheme".into(), "prefer-dark".into())]);
         let evening = library.save("Écriture sombre", &contents).unwrap();
         library.save("Daylight", &Entries::new()).unwrap();
         assert_eq!(library.names().unwrap(), ["Daylight", "Écriture sombre"]);

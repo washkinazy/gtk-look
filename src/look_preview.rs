@@ -172,8 +172,8 @@ fn widget_samples() -> (gtk::Box, gtk::Entry) {
     count.set_value(3.0);
     count.update_property(&[gtk::accessible::Property::Label("Sample quantity")]);
     let reset = gtk::Button::from_icon_name("edit-undo-symbolic");
-    reset.set_tooltip_text(Some("Reset sample controls"));
-    reset.update_property(&[gtk::accessible::Property::Label("Reset sample controls")]);
+    reset.set_tooltip_text(Some("Restore sample controls"));
+    reset.update_property(&[gtk::accessible::Property::Label("Restore sample controls")]);
     choices.append(&dropdown);
     choices.append(&count);
     choices.append(&reset);

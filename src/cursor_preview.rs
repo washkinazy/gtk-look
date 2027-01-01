@@ -1,11 +1,11 @@
 use std::cell::RefCell;
 
-use gtk::{gdk, glib, prelude::*};
+use gtk::{gdk, glib, pango, prelude::*};
 
 use crate::cursor_assets::{self, CursorImage};
 
 const DEFAULT_SIZE: u32 = 24;
-const MAX_SAMPLE_SIZE: u32 = 72;
+const MAX_SAMPLE_SIZE: u32 = 48;
 const SHAPES: [(&str, &[&str]); 4] = [
     ("Arrow", &["default", "left_ptr", "arrow"]),
     ("Text", &["text", "xterm"]),
@@ -17,45 +17,54 @@ const SHAPES: [(&str, &[&str]); 4] = [
 ];
 
 pub struct CursorPreview {
-    pub widget: gtk::Box,
-    pictures: [gtk::Picture; SHAPES.len()],
+    pub widget: gtk::Overlay,
+    pictures: [gtk::Image; SHAPES.len()],
     caption: gtk::Label,
     last: RefCell<Option<(String, u32)>>,
 }
 
 impl CursorPreview {
     pub fn new() -> Self {
-        let widget = gtk::Box::builder()
+        let widget = gtk::Overlay::builder()
+            .child(&gtk::Box::new(gtk::Orientation::Vertical, 0))
+            .css_classes(["swatch-preview-surface", "swatch-cursor-preview"])
+            .build();
+        let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
-            .css_classes(["swatch-preview-surface"])
+            .spacing(4)
+            .valign(gtk::Align::Center)
             .build();
-        let strip = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .homogeneous(true)
-            .spacing(6)
+        let strip = gtk::Grid::builder()
+            .column_homogeneous(true)
+            .column_spacing(6)
+            .row_spacing(2)
             .build();
-        let pictures = SHAPES.map(|(name, _)| {
-            let picture = gtk::Picture::builder()
-                .can_shrink(true)
+        let pictures = std::array::from_fn(|column| {
+            let (name, _) = SHAPES[column];
+            let column = column as i32;
+            let picture = gtk::Image::builder()
                 .halign(gtk::Align::Center)
                 .valign(gtk::Align::Center)
-                .vexpand(true)
-                .alternative_text(name)
                 .build();
-            let sample = gtk::Box::new(gtk::Orientation::Vertical, 4);
-            sample.append(&picture);
+            picture.update_property(&[gtk::accessible::Property::Label(name)]);
             let label = gtk::Label::new(Some(name));
             label.add_css_class("caption");
-            sample.append(&label);
-            strip.append(&sample);
+            strip.attach(&picture, column, 0, 1, 1);
+            strip.attach(&label, column, 1, 1, 1);
             picture
         });
-        let caption = gtk::Label::builder().xalign(0.0).wrap(true).build();
+        let caption = gtk::Label::builder()
+            .xalign(0.0)
+            .ellipsize(pango::EllipsizeMode::End)
+            .build();
         caption.add_css_class("dim-label");
         caption.add_css_class("caption");
-        widget.append(&strip);
-        widget.append(&caption);
+        content.append(&strip);
+        content.append(&caption);
+        widget.add_overlay(&content);
+        // The adjacent controls determine the height of this grid row.
+        widget.set_measure_overlay(&content, false);
+        widget.set_clip_overlay(&content, true);
         Self {
             widget,
             pictures,
@@ -96,6 +105,7 @@ impl CursorPreview {
                 .find_map(|shape| cursor_assets::load(theme, shape, sample_size));
             if let Some(frame) = frame {
                 let (texture, hotspot_x, hotspot_y) = texture(frame, sample_size);
+                picture.set_pixel_size(texture.width().max(texture.height()));
                 picture.set_size_request(texture.width(), texture.height().max(30));
                 picture.set_paintable(Some(&texture));
                 let cursor = gdk::Cursor::from_texture(&texture, hotspot_x, hotspot_y, None);
@@ -104,6 +114,7 @@ impl CursorPreview {
             } else {
                 picture.set_paintable(gdk::Paintable::NONE);
                 picture.set_cursor(None);
+                picture.set_pixel_size(-1);
                 picture.set_size_request(16, 30);
             }
         }
