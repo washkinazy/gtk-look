@@ -167,16 +167,7 @@ impl Editor {
             .column_spacing(20)
             .row_spacing(8)
             .build();
-        let themes = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .homogeneous(true)
-            .spacing(8)
-            .css_classes(["swatch-preview-surface"])
-            .build();
-        for id in ["gtk-theme", "color-scheme"] {
-            let field = settings::find_field(id).expect("look field");
-            themes.append(&self.control(field, &display, false));
-        }
+        let themes = self.look_card(&["gtk-theme", "color-scheme"], &display);
         look.attach(&heading("Look settings"), 0, 0, 1, 1);
         look.attach(&heading("Widgets"), 1, 0, 1, 1);
         look.attach(&themes, 0, 1, 1, 1);
@@ -226,20 +217,13 @@ impl Editor {
         preview_actions.append(&gtk4_preview);
         display.preview.widgets.append(&toolkit_notice);
 
-        let icon_theme = settings::find_field("icon-theme").expect("icon theme field");
-        let icons = self.control(icon_theme, &display, false);
-        icons.add_css_class("swatch-preview-surface");
-        icons.set_valign(gtk::Align::Start);
+        let icons = self.look_card(&["icon-theme"], &display);
         look.attach(&heading("Icons"), 0, 2, 1, 1);
         look.attach(&heading("Icon preview"), 1, 2, 1, 1);
         look.attach(&icons, 0, 3, 1, 1);
         look.attach(&display.preview.gallery, 1, 3, 1, 1);
 
-        let cursor = control_list();
-        for id in ["cursor-theme", "cursor-size"] {
-            let field = settings::find_field(id).expect("cursor field");
-            append_control(&cursor, &self.control(field, &display, false));
-        }
+        let cursor = self.look_card(&["cursor-theme", "cursor-size"], &display);
         look.attach(&heading("Cursor"), 0, 4, 1, 1);
         look.attach(&heading("Cursor preview"), 1, 4, 1, 1);
         look.attach(&cursor, 0, 5, 1, 1);
@@ -378,6 +362,20 @@ impl Editor {
         drop(selections);
         display.status.set_text("");
         self.refresh(display);
+    }
+
+    fn look_card(self: &Rc<Self>, ids: &[&str], display: &Rc<Display>) -> gtk::Box {
+        let card = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .valign(gtk::Align::Start)
+            .css_classes(["swatch-preview-surface"])
+            .build();
+        for id in ids {
+            let field = settings::find_field(id).expect("look field");
+            card.append(&self.control(field, display, false));
+        }
+        card
     }
 
     fn control(
@@ -760,22 +758,25 @@ impl Editor {
             .build();
         let save = gtk::Button::with_label("Save named profile");
         let import = gtk::Button::with_label("Import into library");
-        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        actions.append(&name);
-        actions.append(&save);
-        actions.append(&import);
-        panel.append(&actions);
-
         let profiles = crate::dropdown::new(&[], 22);
         profiles.set_hexpand(true);
         let load = gtk::Button::with_label("Load selected profile");
         let export = gtk::Button::with_label("Export selected profile");
-        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        actions.append(&profiles);
-        actions.append(&load);
-        actions.append(&export);
+
+        let actions = gtk::Grid::builder()
+            .column_spacing(8)
+            .row_spacing(8)
+            .build();
+        actions.attach(&name, 0, 0, 1, 1);
+        actions.attach(&save, 1, 0, 1, 1);
+        actions.attach(&import, 2, 0, 1, 1);
+        actions.attach(&profiles, 0, 1, 1, 1);
+        actions.attach(&load, 1, 1, 1, 1);
+        actions.attach(&export, 2, 1, 1, 1);
         panel.append(&actions);
         let notice = paragraph("");
+        notice.set_visible(false);
+        notice.connect_label_notify(|label| label.set_visible(!label.text().is_empty()));
         panel.append(&notice);
 
         let load_target = load.downgrade();
@@ -893,8 +894,6 @@ fn refresh_library(
                     list.set_selected(index as u32);
                 }
                 notice.set_text(&format!("Saved profile “{name}”."));
-            } else if values.is_empty() {
-                notice.set_text("No named profiles yet.");
             }
         }
         Err(error) => notice.set_text(&error),
