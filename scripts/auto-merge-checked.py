@@ -14,7 +14,7 @@ DEPENDABOT_CARGO_BRANCH = "dependabot/cargo/"
 def event_head(event):
     run = event["workflow_run"]
     if (
-        run["name"] in {"Check Swatch", "Auto-merge PR ready"}
+        run["name"] in {"Check GTK Look", "Auto-merge PR ready"}
         and run["event"] == "pull_request"
         and run["conclusion"] == "success"
         and (run["head_repository"] or {}).get("id") == event["repository"]["id"]
@@ -61,7 +61,7 @@ def checks_passed(view, head):
         return False
     checks = view["statusCheckRollup"]
     has_ci = any(
-        check.get("workflowName") == "Check Swatch"
+        check.get("workflowName") == "Check GTK Look"
         and check.get("name") == "CI"
         and check["status"] == "COMPLETED"
         and check["conclusion"] == "SUCCESS"

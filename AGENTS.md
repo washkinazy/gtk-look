@@ -1,6 +1,6 @@
-# Working on Swatch
+# Working on GTK Look
 
-Swatch is a Rust and GTK 4 desktop appearance tool. Target Fedora and standalone
+GTK Look is a Rust and GTK 4 desktop appearance tool. Target Fedora and standalone
 Niri first. Read [README.md](README.md) for the current scope and local commands.
 
 - Keep application code here and personal desktop configuration in the dotfiles

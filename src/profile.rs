@@ -1,4 +1,4 @@
-//! Swatch profile v1 is UTF-8 text with `[Profile]` and `version=1`.
+//! GTK Look profile v1 is UTF-8 text with `[Profile]` and `version=1`.
 //! `[Settings]` entries contain selected values. Full-line `#` and `;`
 //! comments are supported. Values
 //! are literal, with no quoting, escaping, or inline comment interpretation.

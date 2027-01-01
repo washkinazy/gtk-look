@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Swatch
+Name=GTK Look
 Comment=View desktop appearance settings
-Exec=swatch
-Icon=swatch
+Exec=gtk-look
+Icon=gtk-look
 Terminal=false
 Categories=Settings;DesktopSettings;
 Keywords=appearance;theme;icons;cursor;font;

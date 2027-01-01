@@ -19,11 +19,11 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value == 'swatch')].version"
+          "jsonpath": "$.package[?(@.name.value == 'gtk-look')].version"
         },
         {
           "type": "generic",
-          "path": "packaging/swatch.spec"
+          "path": "packaging/gtk-look.spec"
         }
       ]
     }

@@ -120,7 +120,7 @@ pub fn compatibility_panel() -> gtk::Box {
         .to_owned()
     });
     let (row, _) = diagnostic_row(
-        "Swatch display backend",
+        "GTK Look display backend",
         backend.as_deref().unwrap_or("Unavailable"),
     );
     panel.append(&row);

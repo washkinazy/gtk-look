@@ -53,7 +53,7 @@ for key, value in zip(properties[:5], [args.theme, args.icon, args.cursor, args.
 if args.color in ("prefer-dark", "prefer-light"):
     settings.set_property(properties[-1], args.color == "prefer-dark")
 
-window = Gtk.Window(title="Swatch GTK 3 Preview")
+window = Gtk.Window(title="GTK Look GTK 3 Preview")
 window.set_default_size(450, 310)
 header = Gtk.HeaderBar(title="GTK 3 Preview", show_close_button=True)
 window.set_titlebar(header)
