@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.3](https://github.com/washkinazy/swatch/compare/v0.7.2...v0.7.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* ship the Swatch launcher icon ([#26](https://github.com/washkinazy/swatch/issues/26)) ([a1ade47](https://github.com/washkinazy/swatch/commit/a1ade47f9b89a17e8f0b6c364fc30d079dd02f55))
+
 ## [0.7.2](https://github.com/washkinazy/swatch/compare/v0.7.1...v0.7.2) (2027-01-01)
 
 
