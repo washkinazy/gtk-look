@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.4](https://github.com/washkinazy/gtk-look/compare/v0.7.3...v0.7.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* rename Swatch to GTK Look ([#28](https://github.com/washkinazy/gtk-look/issues/28)) ([1d6d0f2](https://github.com/washkinazy/gtk-look/commit/1d6d0f2229ce046f8ba42c8e30095b8ce3b6f9f7))
+
 ## [0.7.3](https://github.com/washkinazy/swatch/compare/v0.7.2...v0.7.3) (2027-01-01)
 
 
