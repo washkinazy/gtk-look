@@ -2,7 +2,7 @@
 
 Name:           swatch
 # x-release-please-start-version
-Version:        0.7.0
+Version:        0.7.1
 # x-release-please-end
 Release:        1%{?dist}
 Summary:        Desktop appearance picker for GTK
