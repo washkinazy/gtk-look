@@ -164,6 +164,8 @@ impl Editor {
             toolkit_notice: toolkit_notice.clone(),
         });
         let look = gtk::Grid::builder()
+            .vexpand(false)
+            .valign(gtk::Align::Start)
             .column_homogeneous(true)
             .column_spacing(20)
             .row_spacing(8)
@@ -247,19 +249,26 @@ impl Editor {
         look.attach(&cursor, 0, 5, 1, 1);
         look.attach(&display.cursor_preview.widget, 1, 5, 1, 1);
 
-        look.attach(&heading("Fonts"), 0, 6, 1, 1);
-        look.attach(&heading("Font previews"), 1, 6, 1, 1);
+        look_page.append(&look);
+
+        let fonts = gtk::Grid::builder()
+            .column_homogeneous(true)
+            .column_spacing(20)
+            .row_spacing(8)
+            .build();
+        fonts.attach(&heading("Fonts"), 0, 0, 1, 1);
+        fonts.attach(&heading("Font previews"), 1, 0, 1, 1);
         let font_pickers = ["font-name", "document-font-name", "monospace-font-name"].map(|id| {
             let field = settings::find_field(id).expect("font field");
             self.control(field, &display, false)
         });
-        display.font_samples.attach(&look, 7, font_pickers);
+        display.font_samples.attach(&fonts, 1, font_pickers);
         let scale = settings::find_field("text-scaling-factor").expect("text scaling field");
         let scale = self.control(scale, &display, false);
         scale.add_css_class("swatch-preview-surface");
         scale.add_css_class("swatch-font-row");
-        look.attach(&scale, 0, 10, 1, 1);
-        look_page.append(&look);
+        fonts.attach(&scale, 0, 4, 1, 1);
+        font_page.append(&fonts);
 
         let rendering = control_list();
         for field in settings::TYPOGRAPHY.iter().filter(|field| {

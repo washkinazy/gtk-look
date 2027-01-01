@@ -18,7 +18,7 @@ const SHAPES: [(&str, &[&str]); 4] = [
 
 pub struct CursorPreview {
     pub widget: gtk::Box,
-    pictures: [gtk::Picture; SHAPES.len()],
+    pictures: [gtk::Image; SHAPES.len()],
     caption: gtk::Label,
     last: RefCell<Option<(String, u32)>>,
 }
@@ -28,27 +28,26 @@ impl CursorPreview {
         let widget = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(8)
+            .valign(gtk::Align::Start)
             .css_classes(["swatch-preview-surface"])
             .build();
-        let strip = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .homogeneous(true)
-            .spacing(6)
+        let strip = gtk::Grid::builder()
+            .column_homogeneous(true)
+            .column_spacing(6)
+            .row_spacing(4)
             .build();
-        let pictures = SHAPES.map(|(name, _)| {
-            let picture = gtk::Picture::builder()
-                .can_shrink(true)
+        let pictures = std::array::from_fn(|column| {
+            let (name, _) = SHAPES[column];
+            let column = column as i32;
+            let picture = gtk::Image::builder()
                 .halign(gtk::Align::Center)
                 .valign(gtk::Align::Center)
-                .vexpand(true)
-                .alternative_text(name)
                 .build();
-            let sample = gtk::Box::new(gtk::Orientation::Vertical, 4);
-            sample.append(&picture);
+            picture.update_property(&[gtk::accessible::Property::Label(name)]);
             let label = gtk::Label::new(Some(name));
             label.add_css_class("caption");
-            sample.append(&label);
-            strip.append(&sample);
+            strip.attach(&picture, column, 0, 1, 1);
+            strip.attach(&label, column, 1, 1, 1);
             picture
         });
         let caption = gtk::Label::builder().xalign(0.0).wrap(true).build();
@@ -96,6 +95,7 @@ impl CursorPreview {
                 .find_map(|shape| cursor_assets::load(theme, shape, sample_size));
             if let Some(frame) = frame {
                 let (texture, hotspot_x, hotspot_y) = texture(frame, sample_size);
+                picture.set_pixel_size(texture.width().max(texture.height()));
                 picture.set_size_request(texture.width(), texture.height().max(30));
                 picture.set_paintable(Some(&texture));
                 let cursor = gdk::Cursor::from_texture(&texture, hotspot_x, hotspot_y, None);
@@ -104,6 +104,7 @@ impl CursorPreview {
             } else {
                 picture.set_paintable(gdk::Paintable::NONE);
                 picture.set_cursor(None);
+                picture.set_pixel_size(-1);
                 picture.set_size_request(16, 30);
             }
         }
