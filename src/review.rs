@@ -7,7 +7,7 @@ use crate::settings::{DestinationChange, Plan};
 
 pub fn summary(changes: &[DestinationChange]) -> String {
     if changes.is_empty() {
-        return "No pending changes".into();
+        return "No changes".into();
     }
     let destinations: BTreeSet<_> = changes.iter().map(|change| &change.destination).collect();
     let count = changes.len();
@@ -67,7 +67,7 @@ pub fn show(parent: &gtk::Window, plan: &Plan) {
             heading.add_css_class("heading");
             grid.attach(&heading, column as i32, 0, 1, 1);
         }
-        let (_, _, reset) = destination(target);
+        let (_, _, absent) = destination(target);
         for (i, change) in changes.into_iter().enumerate() {
             let row = i as i32 * 2 + 1;
             grid.attach(
@@ -80,7 +80,7 @@ pub fn show(parent: &gtk::Window, plan: &Plan) {
             for (column, cell) in [
                 value(&change.key),
                 change_value(change.before.as_deref(), "Unset"),
-                change_value(change.after.as_deref(), reset),
+                change_value(change.after.as_deref(), absent),
             ]
             .into_iter()
             .enumerate()
@@ -132,7 +132,7 @@ fn destination(path: &str) -> (u8, &'static str, &'static str) {
     } else if path.ends_with("gtk-4.0/settings.ini") {
         (2, "GTK 4 settings.ini", "Remove key")
     } else {
-        (0, "GSettings", "Reset to default")
+        (0, "GSettings", "Use default")
     }
 }
 

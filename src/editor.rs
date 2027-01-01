@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -9,17 +8,15 @@ use crate::cursor_preview::CursorPreview;
 use crate::discovery::{self, Kind};
 use crate::font_preview::FontSamples;
 use crate::look_preview::LookPreview;
-use crate::profile::{self, Library};
+use crate::profile::{self, Entries, Library};
 use crate::review;
-use crate::settings::{self, Field, Input, Plan, Selection, Snapshot};
-
-type Entries = BTreeMap<String, Selection>;
+use crate::settings::{self, Field, Input, Plan, Snapshot};
 
 pub struct Editor {
     tabs: [glib::WeakRef<gtk::Box>; 4],
     footer: glib::WeakRef<gtk::Box>,
     snapshot: RefCell<Snapshot>,
-    pending: RefCell<Entries>,
+    selections: RefCell<Entries>,
     last: RefCell<Option<Plan>>,
     catalog: [Vec<discovery::Entry>; 3],
     on_reload: Box<dyn Fn()>,
@@ -36,7 +33,7 @@ pub fn panel(on_reload: impl Fn() + 'static) -> (gtk::Box, Rc<Editor>) {
         ("look", "Look"),
         ("font-rendering", "Fonts"),
         ("desktop-controls", "Desktop controls"),
-        ("profiles-reset", "Profiles and reset"),
+        ("profiles", "Profiles"),
     ]
     .map(|(id, name)| {
         let content = gtk::Box::builder()
@@ -77,7 +74,7 @@ pub fn panel(on_reload: impl Fn() + 'static) -> (gtk::Box, Rc<Editor>) {
         tabs,
         footer: footer.downgrade(),
         snapshot: RefCell::new(Snapshot::read()),
-        pending: RefCell::default(),
+        selections: RefCell::default(),
         last: RefCell::default(),
         catalog: [Kind::Theme, Kind::Icon, Kind::Cursor].map(discovery::discover),
         on_reload: Box::new(on_reload),
@@ -243,7 +240,6 @@ impl Editor {
             let field = settings::find_field(id).expect("cursor field");
             append_control(&cursor, &self.control(field, &display, false));
         }
-        cursor.set_valign(gtk::Align::Start);
         look.attach(&heading("Cursor"), 0, 4, 1, 1);
         look.attach(&heading("Cursor preview"), 1, 4, 1, 1);
         look.attach(&cursor, 0, 5, 1, 1);
@@ -329,12 +325,12 @@ impl Editor {
             }
         });
         let editor = self.clone();
-        discard.connect_clicked(move |_| editor.finish_changes("Staged changes discarded."));
+        discard.connect_clicked(move |_| editor.finish_changes("Changes discarded."));
         self.refresh(&display);
     }
 
     fn plan(&self) -> Result<Plan, String> {
-        self.snapshot.borrow().plan(&self.pending.borrow())
+        self.snapshot.borrow().plan(&self.selections.borrow())
     }
 
     fn applied(self: &Rc<Self>, plan: Plan) {
@@ -346,15 +342,15 @@ impl Editor {
     }
 
     pub fn reload_settings(self: &Rc<Self>) {
-        self.reload(if self.pending.borrow().is_empty() {
+        self.reload(if self.selections.borrow().is_empty() {
             "Current settings refreshed."
         } else {
-            "Current settings refreshed. Review your staged changes before applying."
+            "Current settings refreshed. Your selections are kept."
         });
     }
 
     fn finish_changes(self: &Rc<Self>, message: &str) {
-        self.pending.borrow_mut().clear();
+        self.selections.borrow_mut().clear();
         self.reload(message);
     }
 
@@ -365,22 +361,21 @@ impl Editor {
     }
 
     fn current(&self, field: &Field) -> Option<String> {
-        match self.pending.borrow().get(field.id) {
-            Some(Selection::Set(value)) => Some(value.clone()),
-            Some(Selection::Reset) => None,
+        match self.selections.borrow().get(field.id) {
+            Some(value) => Some(value.clone()),
             None => self.snapshot.borrow().current(field),
         }
     }
 
-    fn set(self: &Rc<Self>, field: &Field, value: Selection, display: &Display) {
+    fn set(self: &Rc<Self>, field: &Field, value: String, display: &Display) {
         let baseline = self.snapshot.borrow().current(field);
-        let mut pending = self.pending.borrow_mut();
-        if matches!(&value, Selection::Set(text) if baseline.as_ref() == Some(text)) {
-            pending.remove(field.id);
+        let mut selections = self.selections.borrow_mut();
+        if baseline.as_ref() == Some(&value) {
+            selections.remove(field.id);
         } else {
-            pending.insert(field.id.into(), value);
+            selections.insert(field.id.into(), value);
         }
-        drop(pending);
+        drop(selections);
         display.status.set_text("");
         self.refresh(display);
     }
@@ -484,11 +479,7 @@ impl Editor {
                     let editor = self.clone();
                     let display = display.clone();
                     switch.connect_active_notify(move |value| {
-                        editor.set(
-                            field,
-                            Selection::Set(value.is_active().to_string()),
-                            &display,
-                        )
+                        editor.set(field, value.is_active().to_string(), &display)
                     });
                     switch.upcast()
                 }
@@ -503,11 +494,7 @@ impl Editor {
                     let editor = self.clone();
                     let display = display.clone();
                     spin.connect_value_changed(move |value| {
-                        editor.set(
-                            field,
-                            Selection::Set(value.value_as_int().to_string()),
-                            &display,
-                        )
+                        editor.set(field, value.value_as_int().to_string(), &display)
                     });
                     spin.upcast()
                 }
@@ -522,11 +509,7 @@ impl Editor {
                     let editor = self.clone();
                     let display = display.clone();
                     spin.connect_value_changed(move |value| {
-                        editor.set(
-                            field,
-                            Selection::Set(format!("{:.2}", value.value())),
-                            &display,
-                        )
+                        editor.set(field, format!("{:.2}", value.value()), &display)
                     });
                     spin.upcast()
                 }
@@ -539,7 +522,7 @@ impl Editor {
                     let display = display.clone();
                     button.connect_font_desc_notify(move |value| {
                         if let Some(font) = value.font_desc() {
-                            editor.set(field, Selection::Set(font.to_string()), &display);
+                            editor.set(field, font.to_string(), &display);
                         }
                     });
                     button.upcast()
@@ -552,7 +535,7 @@ impl Editor {
                     let editor = self.clone();
                     let display = display.clone();
                     entry.connect_changed(move |value| {
-                        editor.set(field, Selection::Set(value.text().to_string()), &display)
+                        editor.set(field, value.text().to_string(), &display)
                     });
                     entry.upcast()
                 }
@@ -589,7 +572,7 @@ impl Editor {
         let display = display.clone();
         control.connect_selected_notify(move |control| {
             if let Some(value) = values.get(control.selected() as usize) {
-                editor.set(field, Selection::Set(value.clone()), &display);
+                editor.set(field, value.clone(), &display);
             }
         });
         control
@@ -605,7 +588,7 @@ impl Editor {
     }
 
     fn refresh(&self, display: &Display) {
-        let changes = self.pending.borrow();
+        let changes = self.selections.borrow();
         display.discard.set_visible(!changes.is_empty());
         let result = self.snapshot.borrow().plan(&changes);
         let valid = result.as_ref().is_ok_and(|plan| !plan.is_empty());
@@ -619,9 +602,9 @@ impl Editor {
                     .map(|field| field.label)
                     .collect();
                 let summary = if fields.len() <= 3 {
-                    format!("Staged {}", fields.join(" · "))
+                    fields.join(" · ")
                 } else {
-                    format!("{} settings staged", fields.len())
+                    format!("{} settings changed", fields.len())
                 };
                 display.summary.set_text(&summary);
                 display
@@ -631,7 +614,7 @@ impl Editor {
                     .details
                     .set_tooltip_text(plan.notes.first().map(String::as_str));
             }
-            Ok(_) => display.summary.set_text("No pending changes"),
+            Ok(_) => display.summary.set_text("No changes"),
             Err(error) => display.summary.set_text(&error),
         }
         drop(changes);
@@ -718,10 +701,10 @@ impl Editor {
             .filter_map(|field| {
                 let value = snapshot.current(field)?;
                 field.validate(&value).ok()?;
-                Some((field.id.to_owned(), Selection::Set(value)))
+                Some((field.id.to_owned(), value))
             })
             .collect();
-        entries.extend(self.pending.borrow().clone());
+        entries.extend(self.selections.borrow().clone());
         entries
     }
 
@@ -755,30 +738,17 @@ impl Editor {
             let status = display.status.downgrade();
             choose_file(widget, false, move |path| {
                 match path.and_then(|path| crate::profile::read(&path)) {
-                    Ok(loaded) => {
-                        editor.stage_profile(loaded, "Profile loaded into pending changes.")
-                    }
+                    Ok(loaded) => editor.load_profile(loaded, "Profile loaded."),
                     Err(error) => report(&status, Err(error)),
                 }
             });
         });
-        let maintenance = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let sync = gtk::Button::with_label("Stage sync…");
-        let editor = self.clone();
-        sync.connect_clicked(move |origin| editor.selection_dialog(origin, false));
-        maintenance.append(&sync);
-        let reset = gtk::Button::with_label("Stage resets…");
-        let editor = self.clone();
-        reset.connect_clicked(move |widget| editor.selection_dialog(widget, true));
-        maintenance.append(&reset);
-        panel.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        panel.append(&maintenance);
         panel
     }
 
-    fn stage_profile(self: &Rc<Self>, loaded: profile::LoadedProfile, message: &str) {
+    fn load_profile(self: &Rc<Self>, loaded: profile::LoadedProfile, message: &str) {
         let notice = profile_notice(message, &loaded);
-        self.pending.borrow_mut().extend(loaded.entries);
+        self.selections.borrow_mut().extend(loaded.entries);
         self.render(&notice);
     }
 
@@ -798,28 +768,28 @@ impl Editor {
 
         let profiles = crate::dropdown::new(&[], 22);
         profiles.set_hexpand(true);
-        let stage = gtk::Button::with_label("Stage selected profile");
+        let load = gtk::Button::with_label("Load selected profile");
         let export = gtk::Button::with_label("Export selected profile");
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         actions.append(&profiles);
-        actions.append(&stage);
+        actions.append(&load);
         actions.append(&export);
         panel.append(&actions);
         let notice = paragraph("");
         panel.append(&notice);
 
-        let stage_target = stage.downgrade();
+        let load_target = load.downgrade();
         let export_target = export.downgrade();
         profiles.connect_selected_notify(move |profiles| {
             let has_profile = profiles.selected_item().is_some();
-            if let Some(stage) = stage_target.upgrade() {
-                stage.set_sensitive(has_profile);
+            if let Some(load) = load_target.upgrade() {
+                load.set_sensitive(has_profile);
             }
             if let Some(export) = export_target.upgrade() {
                 export.set_sensitive(has_profile);
             }
         });
-        stage.set_sensitive(false);
+        load.set_sensitive(false);
         export.set_sensitive(false);
 
         let library = Library::host();
@@ -860,14 +830,14 @@ impl Editor {
             });
         });
         let editor = self.clone();
-        let staged = (profiles.clone(), notice.clone(), library.clone());
-        stage.connect_clicked(move |_| {
-            let (profiles, notice, library) = &staged;
+        let selection = (profiles.clone(), notice.clone(), library.clone());
+        load.connect_clicked(move |_| {
+            let (profiles, notice, library) = &selection;
             let Some(name) = selected_profile(profiles) else {
                 return;
             };
             match library.read(&name) {
-                Ok(loaded) => editor.stage_profile(loaded, &format!("Profile “{name}” staged.")),
+                Ok(loaded) => editor.load_profile(loaded, &format!("Profile “{name}” loaded.")),
                 Err(error) => notice.set_text(&error),
             }
         });
@@ -892,94 +862,6 @@ impl Editor {
             });
         });
         panel
-    }
-
-    fn selection_dialog(self: &Rc<Self>, origin: &gtk::Button, reset: bool) {
-        let parent = origin.root().and_downcast::<gtk::Window>();
-        let dialog = gtk::Window::builder()
-            .title(if reset {
-                "Stage preference resets"
-            } else {
-                "Stage settings sync"
-            })
-            .modal(true)
-            .default_height(440)
-            .build();
-        dialog.set_transient_for(parent.as_ref());
-        let fields = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        fields.set_margin_top(16);
-        fields.set_margin_bottom(16);
-        fields.set_margin_start(16);
-        fields.set_margin_end(16);
-        if !reset {
-            fields.append(&paragraph(
-                "Choose which current values to copy to their matching settings files.",
-            ));
-        }
-        let snapshot = self.snapshot.borrow();
-        let selections: Vec<_> = settings::fields()
-            .filter(|field| snapshot.available(field))
-            .filter_map(|field| {
-                let selection = if reset {
-                    Selection::Reset
-                } else {
-                    let value = snapshot.current(field)?;
-                    field.validate(&value).ok()?;
-                    Selection::Set(value)
-                };
-                let check = gtk::CheckButton::with_label(field.label);
-                fields.append(&check);
-                Some((field.id, check, selection))
-            })
-            .collect();
-        drop(snapshot);
-        let scroll = gtk::ScrolledWindow::builder()
-            .vexpand(true)
-            .child(&fields)
-            .build();
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        let actions = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(8)
-            .halign(gtk::Align::End)
-            .margin_bottom(16)
-            .margin_end(16)
-            .build();
-        let cancel = gtk::Button::with_label("Cancel");
-        let stage = gtk::Button::with_label("Stage selected");
-        stage.add_css_class("suggested-action");
-        actions.append(&cancel);
-        actions.append(&stage);
-        content.append(&scroll);
-        content.append(&actions);
-        dialog.set_child(Some(&content));
-        let window = dialog.downgrade();
-        cancel.connect_clicked(move |_| {
-            if let Some(window) = window.upgrade() {
-                window.close();
-            }
-        });
-        let window = dialog.downgrade();
-        let editor = self.clone();
-        stage.connect_clicked(move |_| {
-            for (id, check, selection) in &selections {
-                if check.is_active() {
-                    editor
-                        .pending
-                        .borrow_mut()
-                        .insert((*id).to_owned(), selection.clone());
-                }
-            }
-            editor.render(if reset {
-                "Reset choices are staged."
-            } else {
-                "Sync choices are staged."
-            });
-            if let Some(window) = window.upgrade() {
-                window.close();
-            }
-        });
-        dialog.present();
     }
 }
 
@@ -1101,6 +983,7 @@ pub fn install_preview_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
         ".swatch-preview-surface { padding: 12px; border: 1px solid alpha(currentColor, 0.22); border-radius: 8px; background: alpha(currentColor, 0.045); }
+         .swatch-cursor-preview { padding: 6px 12px; }
          .swatch-font-row { padding: 7px 12px; }
          .swatch-preview-surface.swatch-dark { background: #24262a; color: #f3f3f3; }
          .swatch-preview-surface.swatch-light { background: #f5f5f5; color: #202124; }

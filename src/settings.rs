@@ -268,12 +268,6 @@ pub fn color_label(value: &str) -> &str {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Selection {
-    Set(String),
-    Reset,
-}
-
 impl Field {
     fn typed(&self, value: &str) -> Result<glib::Variant, String> {
         let invalid = || format!("{}: invalid value {value:?}", self.label);
@@ -560,35 +554,24 @@ impl Snapshot {
         ))
     }
 
-    pub fn plan(&self, selection: &BTreeMap<String, Selection>) -> Result<Plan, String> {
+    pub fn plan(&self, selections: &BTreeMap<String, String>) -> Result<Plan, String> {
         let mut changes = Vec::new();
         let mut file_edits: [Vec<(&str, Option<String>)>; 2] = [Vec::new(), Vec::new()];
         let mut notes = Vec::new();
 
-        for (id, selection) in selection {
+        for (id, value) in selections {
             let field = find_field(id).ok_or_else(|| format!("Unknown setting {id}"))?;
-            let (value, typed) = match selection {
-                Selection::Set(value) => (Some(value.as_str()), Some(field.typed(value)?)),
-                Selection::Reset => (None, None),
-            };
-            if let Some(value) = value {
-                self.validate_theme(field, value, &mut notes)?;
-            }
+            let typed = field.typed(value)?;
+            self.validate_theme(field, value, &mut notes)?;
             if let Some((schema, key)) = field.gsettings {
                 let store = self
                     .settings
                     .get(id.as_str())
                     .ok_or_else(|| format!("{schema} {key} is unavailable"))?;
-                if let Some(value) = &typed
-                    && !store.schema.key(store.key).range_check(value)
-                {
+                if !store.schema.key(store.key).range_check(&typed) {
                     return Err(format!("{} is outside the supported range", field.label));
                 }
-                let already_set = match &typed {
-                    Some(value) => store.effective == *value,
-                    None => store.user.is_none(),
-                };
-                if !already_set {
+                if store.effective != typed {
                     if !store.settings.is_writable(store.key) {
                         return Err(format!("{} is locked", store.name));
                     }
@@ -599,16 +582,15 @@ impl Snapshot {
                 }
             }
             if matches!(field.input, Input::Color) {
-                let legacy = match value {
-                    Some("prefer-dark") => Some("true".to_owned()),
-                    Some("prefer-light") => Some("false".to_owned()),
+                let legacy = match value.as_str() {
+                    "prefer-dark" => Some("true".into()),
+                    "prefer-light" => Some("false".into()),
                     _ => None,
                 };
                 file_edits[0].push(("gtk-application-prefer-dark-theme", legacy.clone()));
                 if self.modern_gtk {
-                    let variant = value
-                        .map(|value| value.strip_prefix("prefer-").unwrap_or(value).to_owned());
-                    file_edits[1].push(("gtk-interface-color-scheme", variant));
+                    let variant = value.strip_prefix("prefer-").unwrap_or(value);
+                    file_edits[1].push(("gtk-interface-color-scheme", Some(variant.into())));
                     if self.files[1]
                         .as_ref()
                         .ok()
@@ -628,17 +610,9 @@ impl Snapshot {
                     } else {
                         "gtk-xft-hinting"
                     };
+                    let flag = if value == "none" { "0" } else { "1" };
                     for edits in &mut file_edits {
-                        edits.push((
-                            key,
-                            value.map(|value| {
-                                if value == "none" {
-                                    "0".into()
-                                } else {
-                                    "1".into()
-                                }
-                            }),
-                        ));
+                        edits.push((key, Some(flag.into())));
                     }
                     if field.id == "font-antialiasing" {
                         notes.push(
@@ -648,32 +622,26 @@ impl Snapshot {
                 }
                 for (key, edits) in [field.gtk3, field.gtk4].into_iter().zip(&mut file_edits) {
                     if let Some(key) = key {
-                        edits.push((key, value.map(|v| field.file_value(v))));
+                        edits.push((key, Some(field.file_value(value))));
                     }
                 }
             }
         }
 
-        if let Some(antialiasing) = selection.get("font-antialiasing") {
+        if let Some(antialiasing) = selections.get("font-antialiasing") {
             let subpixel = find_field("font-rgba-order").expect("subpixel order is defined");
-            let order = selection.get(subpixel.id);
-            let value = match antialiasing {
-                Selection::Set(value) if value == "rgba" => match order {
-                    Some(Selection::Set(value)) => Some(subpixel.file_value(value)),
-                    Some(Selection::Reset) => None,
-                    None => Some(
-                        subpixel
-                            .file_value(&self.current(subpixel).unwrap_or_else(|| "rgb".into())),
-                    ),
-                },
-                Selection::Set(_) => Some("none".into()),
-                Selection::Reset => match order {
-                    Some(Selection::Set(value)) => Some(subpixel.file_value(value)),
-                    _ => None,
-                },
+            let value = if antialiasing == "rgba" {
+                let order = selections
+                    .get(subpixel.id)
+                    .cloned()
+                    .or_else(|| self.current(subpixel))
+                    .unwrap_or_else(|| "rgb".into());
+                subpixel.file_value(&order)
+            } else {
+                "none".into()
             };
             file_edits[0].retain(|(key, _)| *key != "gtk-xft-rgba");
-            file_edits[0].push(("gtk-xft-rgba", value));
+            file_edits[0].push(("gtk-xft-rgba", Some(value)));
         }
 
         for (edits, file) in file_edits.into_iter().zip(&self.files) {
@@ -722,7 +690,7 @@ fn variant_text(value: &glib::Variant) -> String {
 enum Change {
     GSettings {
         start: Setting,
-        end: Option<glib::Variant>,
+        end: glib::Variant,
     },
     File {
         start: IniSnapshot,
@@ -735,8 +703,8 @@ impl Change {
     fn check(&self, undo: bool) -> Result<(), String> {
         match self {
             Self::GSettings { start, end } => {
-                let expected = if undo { end } else { &start.user };
-                if start.settings.user_value(start.key).as_ref() != expected.as_ref()
+                let expected = if undo { Some(end) } else { start.user.as_ref() };
+                if start.settings.user_value(start.key).as_ref() != expected
                     || !undo && start.settings.value(start.key) != start.effective
                 {
                     Err(format!("{} changed since the preview", start.name))
@@ -774,11 +742,11 @@ impl Change {
         match self {
             Self::GSettings { start, end } => {
                 let (expected, next) = if undo {
-                    (end, &start.user)
+                    (Some(end), start.user.as_ref())
                 } else {
-                    (&start.user, end)
+                    (start.user.as_ref(), Some(end))
                 };
-                start.replace(expected.as_ref(), next.as_ref())?;
+                start.replace(expected, next)?;
                 Ok(None)
             }
             Self::File { start, end, .. } => {
@@ -815,7 +783,7 @@ impl Change {
                     .to_owned(),
                 key: start.key.to_owned(),
                 before: Some(variant_text(&start.effective)),
-                after: end.as_ref().map(variant_text),
+                after: Some(variant_text(end)),
             }],
             Self::File { descriptions, .. } => descriptions.clone(),
         }
@@ -855,7 +823,7 @@ impl Plan {
                     change.destination,
                     change.key,
                     change.before.as_deref().unwrap_or("(unset)"),
-                    change.after.as_deref().unwrap_or("(reset)"),
+                    change.after.as_deref().unwrap_or("(remove)"),
                 )
             })
             .collect()

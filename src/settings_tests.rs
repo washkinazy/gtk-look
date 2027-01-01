@@ -108,8 +108,8 @@ impl Drop for Fixture {
     }
 }
 
-fn set(key: &str, value: &str) -> BTreeMap<String, Selection> {
-    BTreeMap::from([(key.into(), Selection::Set(value.into()))])
+fn set(key: &str, value: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([(key.into(), value.into())])
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn apply_and_undo_synchronize_three_destinations_without_touching_custom_configu
 }
 
 #[test]
-fn color_preference_and_explicit_reset_update_their_toolkit_specific_keys() {
+fn color_preference_and_no_preference_update_their_toolkit_specific_keys() {
     let fixture = Fixture::new();
     fixture.write(3, b"[Settings]\ngtk-application-prefer-dark-theme=false\n");
     let prefs = fixture.isolated_gsettings();
@@ -176,17 +176,20 @@ fn color_preference_and_explicit_reset_update_their_toolkit_specific_keys() {
         b"[Settings]\ngtk-interface-color-scheme=dark\n"
     );
 
-    let reset = fixture
+    let no_preference = fixture
         .snapshot(Some(&prefs))
-        .plan(&BTreeMap::from([("color-scheme".into(), Selection::Reset)]))
+        .plan(&set("color-scheme", "default"))
         .unwrap();
-    reset.apply().unwrap();
-    assert!(settings.user_value("color-scheme").is_none());
+    no_preference.apply().unwrap();
+    assert!(settings.user_value("color-scheme").is_some());
     assert_eq!(settings.string("color-scheme"), "default");
     assert_eq!(fs::read(fixture.ini(3)).unwrap(), b"[Settings]\n");
-    assert_eq!(fs::read(fixture.ini(4)).unwrap(), b"[Settings]\n");
+    assert_eq!(
+        fs::read(fixture.ini(4)).unwrap(),
+        b"[Settings]\ngtk-interface-color-scheme=default\n"
+    );
 
-    reset.undo().unwrap();
+    no_preference.undo().unwrap();
     assert_eq!(settings.string("color-scheme"), "prefer-dark");
     assert_eq!(
         fs::read(fixture.ini(4)).unwrap(),

@@ -5,24 +5,20 @@ Pick a widget theme, color preference, icon theme, cursor and size, fonts,
 and text scaling. Preview your choices and click **Apply** to write the
 supported preferences to GSettings and both GTK 3 and GTK 4 user settings files.
 
-- **Details…** shows the exact keys and files for the staged look. Use **Undo
-  last apply** in the same session to restore the previous values. Swatch
-  preserves unrelated settings and CSS.
+- **Details…** shows which keys and files Apply will update. **Discard**
+  clears your selections. Use **Undo last apply** in the same session to
+  restore the previous values. Swatch preserves unrelated settings and CSS.
 - **Look** keeps choices on the left and their previews on the right. The
   widget samples, icon gallery, and cursor artwork sit beside the settings
   they reflect. Hover over a cursor sample to see that pointer in use.
-  Sample inputs leave staged settings alone.
 - **Fonts** puts interface, document, and monospace fonts beside
   their live samples, with text scaling above antialiasing, hinting, and
   subpixel settings.
 - **GTK 3** and **GTK 4** in the **Look** preview open native widget, icon,
   cursor, and font samples in separate windows. The GTK 3 preview and diagnostics use GTK 3
   introspection and PyGObject (`gtk3` and `python3-gobject` on Fedora).
-- **Fonts**, **Desktop controls**, and **Profiles and reset** are
-  separate tabs. Stage sync and reset choices in **Profiles and reset**.
-  Apply, Details, and Undo cover staged changes from every tab. Older
-  profiles load supported settings and report retired sound settings
-  they skipped.
+- **Desktop controls** and **Profiles** have dedicated tabs. Loading a
+  profile fills in your selections so you can preview them before applying.
 - The menu’s **Diagnostics** screen compares the configured sources and portal
   preference. Compatibility tools there include per-app Flatpak overrides,
   XSettings and XCursor exports, and a Niri cursor snippet.
@@ -84,11 +80,10 @@ and launcher.
 
 ## Profiles and command line
 
-Use **Profiles and reset** to save the current appearance, import and
-export named profiles, or load a profile into pending changes. The named
-library lives under `${XDG_DATA_HOME:-$HOME/.local/share}/swatch/profiles`. Profile files are readable INI with a versioned
-`[Profile]` section, `[Settings]` values and optional `[Reset]` entries.
-Save to a new path to keep the previous profile.
+Use **Profiles** to save your selections, import or export named profiles,
+or load a saved look. The named library lives under
+`${XDG_DATA_HOME:-$HOME/.local/share}/swatch/profiles`. Profile files are INI
+with a versioned `[Profile]` section and `[Settings]` values.
 
 ```sh
 swatch inspect --json
@@ -99,11 +94,9 @@ swatch save --named "Evening" color-scheme gtk-theme cursor-size
 swatch profiles --json
 swatch plan --named "Evening"
 swatch restore --named "Evening"
-swatch reset color-scheme
-swatch reset color-scheme --apply
 ```
 
-`plan` and `reset` without `--apply` report changes without writing them.
+`plan` reports the changes a profile would make.
 `swatch --help` lists all commands and `swatch inspect` lists the field IDs.
 
 See [ROADMAP.md](ROADMAP.md) for the feature phases and acceptance checks.

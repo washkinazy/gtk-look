@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use crate::profile;
-use crate::settings::{self, Field, Plan, Selection, Snapshot};
+use crate::settings::{self, Field, Plan, Snapshot};
 
 const HELP: &str = "\
 Swatch appearance settings
@@ -18,8 +18,6 @@ Usage:
   swatch apply PROFILE [--json]  Apply a profile
   swatch restore PROFILE [--json]
                                  Apply a saved profile
-  swatch reset FIELD... [--apply] [--json]
-                                 Preview defaults for selected fields
   swatch save PROFILE [FIELD...] [--json]
                                  Save selected or all available settings
   swatch --help                  Show this help
@@ -27,7 +25,7 @@ Usage:
 
 FIELD is a setting ID from swatch inspect. Use -- before a path beginning
 with a hyphen. For save, plan, apply and restore, use --named NAME to select
-a profile in Swatch's library. Reset writes settings only with --apply.
+a profile in Swatch's library.
 ";
 
 /// Run a Swatch command. The arguments start after the executable name.
@@ -91,7 +89,6 @@ enum Command {
     Inspect,
     Plan,
     Apply,
-    Reset,
     Save,
 }
 
@@ -102,7 +99,6 @@ impl Command {
             "inspect" => Self::Inspect,
             "plan" => Self::Plan,
             "apply" | "restore" => Self::Apply,
-            "reset" => Self::Reset,
             "save" => Self::Save,
             _ => return None,
         })
@@ -111,7 +107,6 @@ impl Command {
 
 struct Options<'a> {
     json: bool,
-    apply: bool,
     named: bool,
     positional: Vec<&'a OsStr>,
 }
@@ -124,7 +119,6 @@ impl<'a> Options<'a> {
     ) -> Result<Self, String> {
         let mut options = Self {
             json: leading_json,
-            apply: false,
             named: false,
             positional: Vec::new(),
         };
@@ -146,10 +140,6 @@ impl<'a> Options<'a> {
                         options.named = true;
                         continue;
                     }
-                    Some("--apply") if command == Command::Reset => {
-                        options.apply = true;
-                        continue;
-                    }
                     _ if argument.as_encoded_bytes().starts_with(b"-") => {
                         return Err(format!("Unknown option {argument:?}. See swatch --help."));
                     }
@@ -161,12 +151,11 @@ impl<'a> Options<'a> {
         match (command, options.positional.len()) {
             (Command::Profiles | Command::Inspect, 0) | (Command::Apply | Command::Plan, 1) => {}
             (Command::Profiles, _) => return Err("profiles takes no arguments".into()),
-            (Command::Reset | Command::Save, 1..) => {}
+            (Command::Save, 1..) => {}
             (Command::Inspect, _) => return Err("inspect takes no arguments".into()),
             (Command::Apply | Command::Plan, _) => {
                 return Err("Supply exactly one profile path".into());
             }
-            (Command::Reset, 0) => return Err("Supply at least one setting ID to reset".into()),
             (Command::Save, 0) => return Err("Supply a profile path".into()),
         }
         Ok(options)
@@ -203,13 +192,6 @@ fn execute(command: Command, options: &Options<'_>) -> Result<String, String> {
                 options.json,
                 loaded.skipped_message(),
             )
-        }
-        Command::Reset => {
-            let selection = select_fields(&options.positional)?
-                .into_iter()
-                .map(|field| (field.id.to_owned(), Selection::Reset))
-                .collect();
-            change(&snapshot, &selection, options.apply, options.json, None)
         }
         Command::Save => {
             let requested = &options.positional[1..];
@@ -332,7 +314,7 @@ fn capture(
             });
         match value {
             Ok(value) => {
-                selection.insert(field.id.to_owned(), Selection::Set(value));
+                selection.insert(field.id.to_owned(), value);
             }
             Err(error) if requested.is_empty() => skipped.push(error),
             Err(error) => return Err(error),
@@ -346,7 +328,7 @@ fn capture(
 
 fn change(
     snapshot: &Snapshot,
-    selection: &BTreeMap<String, Selection>,
+    selection: &profile::Entries,
     apply: bool,
     json: bool,
     skipped: Option<String>,
@@ -404,16 +386,10 @@ fn change_json(plan: &Plan) -> String {
     format!("[{changes}]")
 }
 
-fn selection_json(selection: &BTreeMap<String, Selection>) -> String {
+fn selection_json(selection: &profile::Entries) -> String {
     let entries = selection
         .iter()
-        .map(|(key, selection)| {
-            let value = match selection {
-                Selection::Set(value) => Some(value.as_str()),
-                Selection::Reset => None,
-            };
-            format!("{}:{}", json_string(key), json_optional(value))
-        })
+        .map(|(key, value)| format!("{}:{}", json_string(key), json_string(value)))
         .collect::<Vec<_>>()
         .join(",");
     format!("{{{entries}}}")
@@ -478,23 +454,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_reset_as_preview_by_default_and_accepts_apply_explicitly() {
-        let arguments = ["cursor-size", "--json"].map(OsString::from);
-        let parsed = Options::parse(&arguments, false, Command::Reset).unwrap();
-        assert!(parsed.json);
-        assert!(!parsed.apply);
-        assert_eq!(parsed.positional, [OsStr::new("cursor-size")]);
-
-        let arguments = ["cursor-size", "--apply"].map(OsString::from);
-        assert!(
-            Options::parse(&arguments, false, Command::Reset)
-                .unwrap()
-                .apply
-        );
-        assert!(Options::parse(&arguments, false, Command::Inspect).is_err());
-    }
-
-    #[test]
     fn preserves_positional_paths_after_the_option_terminator() {
         let arguments = ["--json", "--", "-night"].map(OsString::from);
         let parsed = Options::parse(&arguments, false, Command::Plan).unwrap();
@@ -503,15 +462,15 @@ mod tests {
     }
 
     #[test]
-    fn escapes_json_and_distinguishes_a_reset_from_a_string() {
+    fn escapes_json_and_emits_explicit_selection_values() {
         assert_eq!(json_string("a\"\\\n\0雪"), "\"a\\\"\\\\\\u000a\\u0000雪\"");
         let selection = BTreeMap::from([
-            ("cursor-size".into(), Selection::Reset),
-            ("gtk-theme".into(), Selection::Set("Adwaita".into())),
+            ("color-scheme".into(), "default".into()),
+            ("gtk-theme".into(), "Adwaita".into()),
         ]);
         assert_eq!(
             selection_json(&selection),
-            r#"{"cursor-size":null,"gtk-theme":"Adwaita"}"#
+            r#"{"color-scheme":"default","gtk-theme":"Adwaita"}"#
         );
         assert_eq!(
             json_array(["blue", "green"].into_iter()),
