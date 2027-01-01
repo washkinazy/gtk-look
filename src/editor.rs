@@ -34,7 +34,7 @@ pub fn panel(on_reload: impl Fn() + 'static) -> (gtk::Box, Rc<Editor>) {
         .build();
     let tabs = [
         ("look", "Look"),
-        ("font-rendering", "Font rendering"),
+        ("font-rendering", "Fonts"),
         ("desktop-controls", "Desktop controls"),
         ("profiles-reset", "Profiles and reset"),
     ]

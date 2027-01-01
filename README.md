@@ -12,13 +12,13 @@ supported preferences to GSettings and both GTK 3 and GTK 4 user settings files.
   widget samples, icon gallery, and cursor artwork sit beside the settings
   they reflect. Hover over a cursor sample to see that pointer in use.
   Sample inputs leave staged settings alone.
-- **Font rendering** puts interface, document, and monospace fonts beside
+- **Fonts** puts interface, document, and monospace fonts beside
   their live samples, with text scaling above antialiasing, hinting, and
   subpixel settings.
 - **GTK 3** and **GTK 4** in the **Look** preview open native widget, icon,
   cursor, and font samples in separate windows. The GTK 3 preview and diagnostics use GTK 3
   introspection and PyGObject (`gtk3` and `python3-gobject` on Fedora).
-- **Font rendering**, **Desktop controls**, and **Profiles and reset** are
+- **Fonts**, **Desktop controls**, and **Profiles and reset** are
   separate tabs. Stage sync and reset choices in **Profiles and reset**.
   Apply, Details, and Undo cover staged changes from every tab. Older
   profiles load supported settings and report retired sound settings

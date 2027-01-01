@@ -7,11 +7,10 @@ to choose a look, preview it, and apply it across supported settings sources.
 
 - Put widget theme, color preference, icons, and cursor theme and size on the
   left of Look, with previews on the right.
-- Keep font choices and text scaling above rendering controls in **Font
-  rendering**, with a live sample beside each font picker.
+- Keep font choices and text scaling above rendering controls in **Fonts**, with a live sample beside each font picker.
 - Offer native GTK 3 and GTK 4 previews
   for widget and cursor behavior and indicate toolkit-specific themes.
-- Keep **Look**, **Font rendering**, **Desktop controls**, and **Profiles and
+- Keep **Look**, **Fonts**, **Desktop controls**, and **Profiles and
   reset** in top tabs. Stage sync and resets in **Profiles and reset**.
   Put source views and compatibility tools in **Diagnostics**.
 

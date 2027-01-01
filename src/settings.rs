@@ -642,7 +642,7 @@ impl Snapshot {
                     }
                     if field.id == "font-antialiasing" {
                         notes.push(
-                            "Subpixel order is a separate preference under Font rendering.".into(),
+                            "Subpixel order is a separate preference in the Fonts tab.".into(),
                         );
                     }
                 }
