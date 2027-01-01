@@ -1,4 +1,4 @@
-name: Check Swatch
+name: Check GTK Look
 
 on:
   pull_request:
@@ -63,7 +63,7 @@ jobs:
       matrix:
         fedora: ['45', rawhide]
     env:
-      SWATCH_FEDORA: ${{ matrix.fedora }}
+      GTK_LOOK_FEDORA: ${{ matrix.fedora }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,22 +76,22 @@ jobs:
       - run: just test
       - name: Verify release installation and removal
         run: |
-          export XDG_DATA_HOME="$RUNNER_TEMP/swatch-install"
-          desktop="$XDG_DATA_HOME/applications/swatch.desktop"
-          icon="$XDG_DATA_HOME/icons/hicolor/512x512/apps/swatch.png"
+          export XDG_DATA_HOME="$RUNNER_TEMP/gtk-look-install"
+          desktop="$XDG_DATA_HOME/applications/io.github.washkinazy.GtkLook.desktop"
+          icon="$XDG_DATA_HOME/icons/hicolor/512x512/apps/gtk-look.png"
           build_dir=target/podman/build
-          if [ "$SWATCH_FEDORA" = rawhide ]; then
+          if [ "$GTK_LOOK_FEDORA" = rawhide ]; then
             build_dir=target/podman/rawhide/build
           fi
           just install
-          test -x "$HOME/.local/bin/swatch"
-          cmp "$build_dir/release/swatch" "$HOME/.local/bin/swatch"
-          cmp swatch.desktop "$desktop"
-          grep -Fxq "Icon=swatch" "$desktop"
-          cmp assets/swatch.png "$icon"
+          test -x "$HOME/.local/bin/gtk-look"
+          cmp "$build_dir/release/gtk-look" "$HOME/.local/bin/gtk-look"
+          cmp io.github.washkinazy.GtkLook.desktop "$desktop"
+          grep -Fxq "Icon=gtk-look" "$desktop"
+          cmp assets/gtk-look.png "$icon"
           desktop-file-validate "$desktop"
           just uninstall
-          test ! -e "$HOME/.local/bin/swatch"
+          test ! -e "$HOME/.local/bin/gtk-look"
           test ! -e "$desktop"
           test ! -e "$icon"
       - name: Build and test the RPM

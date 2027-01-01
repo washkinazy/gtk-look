@@ -1,7 +1,7 @@
 name: Merge checked PRs
 on:
   workflow_run:
-    workflows: ["Check Swatch", "Auto-merge PR ready"]
+    workflows: ["Check GTK Look", "Auto-merge PR ready"]
     types: [completed]
 permissions:
   actions: read

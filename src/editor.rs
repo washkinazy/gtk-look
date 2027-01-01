@@ -907,9 +907,9 @@ fn choose_file(
 ) {
     let parent = parent.root().and_downcast::<gtk::Window>();
     let title = if save {
-        "Save Swatch profile"
+        "Save GTK Look profile"
     } else {
-        "Open Swatch profile"
+        "Open GTK Look profile"
     };
     let dialog = gtk::FileDialog::builder().title(title).modal(true).build();
     let finished = move |result: Result<gio::File, glib::Error>| match result {
@@ -997,7 +997,7 @@ pub fn install_preview_css() {
 
 pub fn preview_window(args: &[String]) -> glib::ExitCode {
     let app = gtk::Application::builder()
-        .application_id("io.github.washkinazy.Swatch.Preview")
+        .application_id("io.github.washkinazy.GtkLook.Preview")
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     let args = args.to_owned();
@@ -1061,7 +1061,7 @@ pub fn preview_window(args: &[String]) -> glib::ExitCode {
         content.append(&preview.gallery);
         let window = gtk::ApplicationWindow::builder()
             .application(app)
-            .title("Swatch GTK 4 Preview")
+            .title("GTK Look GTK 4 Preview")
             .default_width(440)
             .child(&content)
             .build();

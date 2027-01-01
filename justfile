@@ -1,26 +1,26 @@
 set positional-arguments
 
-fedora := env("SWATCH_FEDORA", "45")
+fedora := env("GTK_LOOK_FEDORA", "45")
 cache_dir := "target/podman"
 build_dir := if fedora == "rawhide" { cache_dir + "/rawhide/build" } else { cache_dir + "/build" }
 
 build: (_cargo "build" "--release" "--locked")
 
 install: build
-    install -Dm755 "{{ build_dir }}/release/swatch" "$HOME/.local/bin/swatch"
-    install -Dm644 swatch.desktop "${XDG_DATA_HOME:-$HOME/.local/share}/applications/swatch.desktop"
-    install -Dm644 assets/swatch.png "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps/swatch.png"
+    install -Dm755 "{{ build_dir }}/release/gtk-look" "$HOME/.local/bin/gtk-look"
+    install -Dm644 io.github.washkinazy.GtkLook.desktop "${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.github.washkinazy.GtkLook.desktop"
+    install -Dm644 assets/gtk-look.png "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps/gtk-look.png"
 
 uninstall:
-    rm -f -- "$HOME/.local/bin/swatch" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/swatch.desktop"
-    rm -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps/swatch.png"
+    rm -f -- "$HOME/.local/bin/gtk-look" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.github.washkinazy.GtkLook.desktop"
+    rm -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps/gtk-look.png"
 
 check: (_cargo "check" "--all-targets" "--locked")
 
 test: (_cargo "test" "--locked")
 
 run: (_cargo "build" "--locked")
-    "./{{ build_dir }}/debug/swatch"
+    "./{{ build_dir }}/debug/gtk-look"
 
 # Build the RPM from the current commit using the selected Fedora target.
 rpm-check:
@@ -32,15 +32,15 @@ rpm-check:
     trap 'rm -rf -- "$rpm_dir"' EXIT
     mkdir "$rpm_dir/SOURCES"
     version=$(git show HEAD:VERSION)
-    git show HEAD:packaging/swatch.spec > "$rpm_dir/swatch.spec"
-    git archive --format=tar.gz --prefix="swatch-$version/" HEAD > "$rpm_dir/SOURCES/swatch-$version.tar.gz"
+    git show HEAD:packaging/gtk-look.spec > "$rpm_dir/gtk-look.spec"
+    git archive --format=tar.gz --prefix="gtk-look-$version/" HEAD > "$rpm_dir/SOURCES/gtk-look-$version.tar.gz"
     podman run --rm --userns=keep-id \
         --volume "$PWD/{{ cache_dir }}/cargo:/cargo:rw,z" \
         --volume "$PWD/{{ build_dir }}:/build:rw,z" \
         --volume "$rpm_dir:/rpm:rw,z" \
         --env CARGO_HOME=/cargo \
         --env CARGO_TARGET_DIR=/build \
-        "$image" rpmbuild -ba --define "_topdir /rpm" /rpm/swatch.spec
+        "$image" rpmbuild -ba --define "_topdir /rpm" /rpm/gtk-look.spec
 
 [private]
 _cargo *args:
@@ -62,15 +62,15 @@ _image stage:
     #!/usr/bin/env bash
     set -euo pipefail
     options=()
-    fedora=${SWATCH_FEDORA:-45}
+    fedora=${GTK_LOOK_FEDORA:-45}
     case "$fedora" in
         45) ;;
         rawhide)
             options+=(--pull=newer --build-arg FEDORA_IMAGE=registry.fedoraproject.org/fedora:rawhide)
             ;;
         *)
-            printf 'Unknown SWATCH_FEDORA target %s. Use 45 or rawhide.\n' "$fedora" >&2
+            printf 'Unknown GTK_LOOK_FEDORA target %s. Use 45 or rawhide.\n' "$fedora" >&2
             exit 2
             ;;
     esac
-    podman build --layers --quiet --target "$1" --tag "localhost/swatch-$1:fedora$fedora" "${options[@]}" .
+    podman build --layers --quiet --target "$1" --tag "localhost/gtk-look-$1:fedora$fedora" "${options[@]}" .

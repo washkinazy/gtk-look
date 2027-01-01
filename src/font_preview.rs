@@ -13,7 +13,7 @@ impl FontSamples {
             document: sample(
                 "Soft light filled the studio. The colors looked different by morning.",
             ),
-            monospace: sample("0123456789  ABC abc\nlet theme = \"Swatch\";"),
+            monospace: sample("0123456789  ABC abc\nlet theme = \"GTK Look\";"),
         }
     }
 

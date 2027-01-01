@@ -8,27 +8,27 @@ use crate::profile;
 use crate::settings::{self, Field, Plan, Snapshot};
 
 const HELP: &str = "\
-Swatch appearance settings
+GTK Look appearance settings
 
 Usage:
-  swatch                         Open the settings window
-  swatch inspect [--json]        Read current appearance settings
-  swatch profiles [--json]       List named profiles
-  swatch plan PROFILE [--json]   Preview a profile's changes
-  swatch apply PROFILE [--json]  Apply a profile
-  swatch restore PROFILE [--json]
-                                 Apply a saved profile
-  swatch save PROFILE [FIELD...] [--json]
-                                 Save selected or all available settings
-  swatch --help                  Show this help
-  swatch --version               Show the version
+  gtk-look                         Open the settings window
+  gtk-look inspect [--json]        Read current appearance settings
+  gtk-look profiles [--json]       List named profiles
+  gtk-look plan PROFILE [--json]   Preview a profile's changes
+  gtk-look apply PROFILE [--json]  Apply a profile
+  gtk-look restore PROFILE [--json]
+                                   Apply a saved profile
+  gtk-look save PROFILE [FIELD...] [--json]
+                                   Save selected or all available settings
+  gtk-look --help                  Show this help
+  gtk-look --version               Show the version
 
-FIELD is a setting ID from swatch inspect. Use -- before a path beginning
+FIELD is a setting ID from gtk-look inspect. Use -- before a path beginning
 with a hyphen. For save, plan, apply and restore, use --named NAME to select
-a profile in Swatch's library.
+a profile in GTK Look's library.
 ";
 
-/// Run a Swatch command. The arguments start after the executable name.
+/// Run a GTK Look command. The arguments start after the executable name.
 /// Return `None` when GTK should handle the invocation.
 pub fn run(args: &[OsString]) -> Option<i32> {
     let first = args.first()?.to_str()?;
@@ -37,7 +37,7 @@ pub fn run(args: &[OsString]) -> Option<i32> {
             "--help" | "-h" | "help" => return Some(outcome(Ok(HELP.to_owned()), false)),
             "--version" | "-V" => {
                 return Some(outcome(
-                    Ok(format!("swatch {}", env!("CARGO_PKG_VERSION"))),
+                    Ok(format!("gtk-look {}", env!("CARGO_PKG_VERSION"))),
                     false,
                 ));
             }
@@ -61,7 +61,7 @@ pub fn run(args: &[OsString]) -> Option<i32> {
     }
 
     let Some(command) = Command::parse(first) else {
-        let result = Err(format!("Unknown command {first:?}. See swatch --help."));
+        let result = Err(format!("Unknown command {first:?}. See gtk-look --help."));
         return Some(report(result, leading_json, 2));
     };
     if rest.len() == 1 && matches!(rest[0].to_str(), Some("--help" | "-h")) {
@@ -141,7 +141,7 @@ impl<'a> Options<'a> {
                         continue;
                     }
                     _ if argument.as_encoded_bytes().starts_with(b"-") => {
-                        return Err(format!("Unknown option {argument:?}. See swatch --help."));
+                        return Err(format!("Unknown option {argument:?}. See gtk-look --help."));
                     }
                     _ => {}
                 }
@@ -233,7 +233,7 @@ fn select_fields(arguments: &[&OsStr]) -> Result<Vec<&'static Field>, String> {
         let field = argument
             .to_str()
             .and_then(settings::find_field)
-            .ok_or_else(|| format!("Unknown setting ID {argument:?}. See swatch inspect."))?;
+            .ok_or_else(|| format!("Unknown setting ID {argument:?}. See gtk-look inspect."))?;
         if fields
             .iter()
             .any(|previous: &&Field| previous.id == field.id)
@@ -435,7 +435,7 @@ fn report(result: Result<String, String>, json: bool, error_code: i32) -> i32 {
             error_code,
         ),
         Err(error) => {
-            let _ = writeln!(io::stderr().lock(), "swatch: {error}");
+            let _ = writeln!(io::stderr().lock(), "gtk-look: {error}");
             return error_code;
         }
     };
@@ -443,7 +443,7 @@ fn report(result: Result<String, String>, json: bool, error_code: i32) -> i32 {
         Ok(()) => code,
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => code,
         Err(error) => {
-            let _ = writeln!(io::stderr().lock(), "swatch: {error}");
+            let _ = writeln!(io::stderr().lock(), "gtk-look: {error}");
             1
         }
     }

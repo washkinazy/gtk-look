@@ -23,7 +23,7 @@ class SelectionTests(unittest.TestCase):
             (["README.md", "docs/nested/example.toml"], True),
             (["README.md", "src/main.rs"], False),
             (["README.md", ".github/workflows/ci.yml"], False),
-            (["README.md", "packaging/swatch.spec"], False),
+            (["README.md", "packaging/gtk-look.spec"], False),
             ([], False),
         ]:
             with self.subTest(paths=paths), patch.object(
@@ -74,7 +74,7 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(classify(main, git("rev-parse", "HEAD"), "--pr"), "false")
 
     def test_spec_release_version_is_the_only_normalized_value(self):
-        path = "packaging/swatch.spec"
+        path = "packaging/gtk-look.spec"
         before = "Version:        0.6.0\nRequires:       gtk4\n"
         values = {
             "base": before,

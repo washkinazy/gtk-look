@@ -55,7 +55,7 @@ impl Comparison {
             "GSettings",
             "GTK 3 file",
             "GTK 4 file",
-            "GTK 4 in Swatch",
+            "GTK 4 in GTK Look",
             "Status",
         ]
         .into_iter()

@@ -1,4 +1,4 @@
-name: Release Swatch
+name: Release GTK Look
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-swatch
+  group: release-gtk-look
   cancel-in-progress: false
 
 jobs:
@@ -89,7 +89,7 @@ jobs:
             binary-dir: target/podman/rawhide/build/release
     env:
       RELEASE_TAG: ${{ needs.release.outputs.tag }}
-      SWATCH_FEDORA: ${{ matrix.fedora }}
+      GTK_LOOK_FEDORA: ${{ matrix.fedora }}
       RELEASE_PLATFORM: ${{ matrix.platform }}
       BINARY_DIR: ${{ matrix.binary-dir }}
     steps:
@@ -107,7 +107,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          archive="swatch-${RELEASE_TAG}-${RELEASE_PLATFORM}-x86_64.tar.gz"
-          tar -czf "$archive" -C "$BINARY_DIR" swatch -C "$GITHUB_WORKSPACE" swatch.desktop assets/swatch.png
+          archive="gtk-look-${RELEASE_TAG}-${RELEASE_PLATFORM}-x86_64.tar.gz"
+          tar -czf "$archive" -C "$BINARY_DIR" gtk-look -C "$GITHUB_WORKSPACE" io.github.washkinazy.GtkLook.desktop assets/gtk-look.png
           sha256sum "$archive" > "$archive.sha256"
           gh release upload "$RELEASE_TAG" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" --clobber

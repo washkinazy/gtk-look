@@ -50,7 +50,7 @@ fn main() -> glib::ExitCode {
         return glib::ExitCode::from(u8::try_from(code).unwrap_or(1));
     }
     let app = gtk::Application::builder()
-        .application_id("io.github.washkinazy.Swatch")
+        .application_id("io.github.washkinazy.GtkLook")
         .build();
     app.connect_activate(show_window);
     app.run()
@@ -128,15 +128,15 @@ fn show_window(app: &gtk::Application) {
     menu.append(Some("Diagnostics"), Some("win.diagnostics"));
     let tools = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
-        .tooltip_text("Swatch menu")
+        .tooltip_text("GTK Look menu")
         .menu_model(&menu)
         .build();
-    tools.update_property(&[gtk::accessible::Property::Label("Swatch menu")]);
+    tools.update_property(&[gtk::accessible::Property::Label("GTK Look menu")]);
     let header = gtk::HeaderBar::new();
     header.pack_end(&tools);
     let window = gtk::ApplicationWindow::builder()
         .application(app)
-        .title("Swatch")
+        .title("GTK Look")
         .default_width(880)
         .default_height(810)
         .child(&layout)
@@ -256,7 +256,7 @@ fn add_file_setting(rows: &gtk::ListBox, file: &glib::KeyFile, key: &str, label:
 }
 
 fn gtk_settings() -> gtk::Box {
-    let (section, rows) = settings_section("GTK 4 settings in Swatch");
+    let (section, rows) = settings_section("GTK 4 settings in GTK Look");
     let Some(settings) = gtk::Settings::default() else {
         add_row(&rows, "GTK settings", "Unavailable");
         return section;

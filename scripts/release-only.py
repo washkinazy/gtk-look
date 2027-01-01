@@ -20,10 +20,10 @@ def normalized(path, text):
     if path == "Cargo.lock":
         data = tomllib.loads(text)
         for package in data["package"]:
-            if package["name"] == "swatch" and "source" not in package:
+            if package["name"] == "gtk-look" and "source" not in package:
                 del package["version"]
         return data
-    if path == "packaging/swatch.spec":
+    if path == "packaging/gtk-look.spec":
         return re.sub(
             r"^(Version:[ 	]*)[0-9]+\.[0-9]+\.[0-9]+(?=[ 	]*$)",
             r"\g<1><version>",
@@ -57,7 +57,7 @@ def release_only(base, head):
         "CHANGELOG.md",
         "Cargo.toml",
         "Cargo.lock",
-        "packaging/swatch.spec",
+        "packaging/gtk-look.spec",
         ".release-please-manifest.json",
     }
     try:

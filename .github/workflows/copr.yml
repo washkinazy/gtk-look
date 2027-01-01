@@ -1,4 +1,4 @@
-name: Build Swatch in COPR
+name: Build GTK Look in COPR
 
 on:
   workflow_call:
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing Swatch release tag to rebuild
+        description: Existing GTK Look release tag to rebuild
         required: true
         type: string
 
@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: swatch-copr-${{ inputs.tag }}
+  group: gtk-look-copr-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -40,7 +40,14 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
-      - run: python3 scripts/check-version.py --tag "$RELEASE_TAG"
+      - name: Verify GTK Look release sources
+        shell: bash
+        run: |
+          if [[ ! -f packaging/gtk-look.spec ]]; then
+            echo "Select a GTK Look release tag containing packaging/gtk-look.spec."
+            exit 1
+          fi
+          python3 scripts/check-version.py --tag "$RELEASE_TAG"
       - name: Submit tagged sources to COPR
         shell: bash
         env:
@@ -54,6 +61,6 @@ jobs:
           printf '%s\n' "$COPR_CONFIG" > "$config"
           copr-cli --config "$config" buildscm washkinazy/wayland-utils \
             --chroot fedora-45-x86_64 --chroot fedora-rawhide-x86_64 \
-            --clone-url https://github.com/washkinazy/swatch.git \
+            --clone-url https://github.com/washkinazy/gtk-look.git \
             --type git --commit "$RELEASE_TAG" --subdir packaging \
-            --spec swatch.spec --method rpkg --enable-net on --nowait
+            --spec gtk-look.spec --method rpkg --enable-net on --nowait

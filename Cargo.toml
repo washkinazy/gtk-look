@@ -1,5 +1,5 @@
 [package]
-name = "swatch"
+name = "gtk-look"
 version = "0.7.3"
 edition = "2024"
 rust-version = "1.89"

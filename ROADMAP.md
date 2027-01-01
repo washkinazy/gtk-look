@@ -1,6 +1,6 @@
-# Swatch roadmap
+# GTK Look roadmap
 
-Swatch is a desktop theme picker for Fedora and Niri. The main workflow is
+GTK Look is a desktop theme picker for Fedora and Niri. The main workflow is
 to choose a look, preview it, and apply it across supported settings sources.
 
 ## Choose a look
