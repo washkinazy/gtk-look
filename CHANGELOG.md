@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/washkinazy/swatch/compare/v0.7.0...v0.7.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* simplify appearance choices and align the cursor preview ([#22](https://github.com/washkinazy/swatch/issues/22)) ([0c21c30](https://github.com/washkinazy/swatch/commit/0c21c306f0fba2610de36fe444cf4a060b3fe657))
+
 ## [0.7.0](https://github.com/washkinazy/swatch/compare/v0.6.1...v0.7.0) (2026-12-31)
 
 

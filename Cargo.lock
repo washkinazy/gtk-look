@@ -521,7 +521,7 @@ checksum = "b6aa7f1a21ff270100763253ce249fb77ec7838eb9cf1607f9ce5c900478484e"
 
 [[package]]
 name = "swatch"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "gtk4",
 ]
