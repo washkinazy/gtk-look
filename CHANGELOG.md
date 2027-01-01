@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/washkinazy/swatch/compare/v0.7.1...v0.7.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* align profile fields and compact Look controls ([#24](https://github.com/washkinazy/swatch/issues/24)) ([70ebffe](https://github.com/washkinazy/swatch/commit/70ebffee032d041c99f206c60ea40080370f2801))
+
 ## [0.7.1](https://github.com/washkinazy/swatch/compare/v0.7.0...v0.7.1) (2027-01-01)
 
 
