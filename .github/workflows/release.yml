@@ -108,6 +108,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="swatch-${RELEASE_TAG}-${RELEASE_PLATFORM}-x86_64.tar.gz"
-          tar -czf "$archive" -C "$BINARY_DIR" swatch -C "$GITHUB_WORKSPACE" swatch.desktop
+          tar -czf "$archive" -C "$BINARY_DIR" swatch -C "$GITHUB_WORKSPACE" swatch.desktop assets/swatch.png
           sha256sum "$archive" > "$archive.sha256"
           gh release upload "$RELEASE_TAG" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" --clobber

@@ -9,9 +9,11 @@ build: (_cargo "build" "--release" "--locked")
 install: build
     install -Dm755 "{{ build_dir }}/release/swatch" "$HOME/.local/bin/swatch"
     install -Dm644 swatch.desktop "${XDG_DATA_HOME:-$HOME/.local/share}/applications/swatch.desktop"
+    install -Dm644 assets/swatch.png "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps/swatch.png"
 
 uninstall:
     rm -f -- "$HOME/.local/bin/swatch" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/swatch.desktop"
+    rm -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps/swatch.png"
 
 check: (_cargo "check" "--all-targets" "--locked")
 
