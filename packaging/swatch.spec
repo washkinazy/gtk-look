@@ -36,6 +36,7 @@ cargo build --release --locked --offline
 %install
 install -Dm755 "${CARGO_TARGET_DIR:-target}/release/swatch" %{buildroot}%{_bindir}/swatch
 install -Dm644 swatch.desktop %{buildroot}%{_datadir}/applications/swatch.desktop
+install -Dm644 assets/swatch.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/swatch.png
 
 %check
 cargo test --release --locked --offline
@@ -46,6 +47,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/swatch.desktop
 %doc README.md CHANGELOG.md
 %{_bindir}/swatch
 %{_datadir}/applications/swatch.desktop
+%{_datadir}/icons/hicolor/512x512/apps/swatch.png
 
 %changelog
 * Thu Dec 31 2026 Washkinazy <noreply@github.com> - 0.6.0-1

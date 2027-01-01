@@ -78,6 +78,7 @@ jobs:
         run: |
           export XDG_DATA_HOME="$RUNNER_TEMP/swatch-install"
           desktop="$XDG_DATA_HOME/applications/swatch.desktop"
+          icon="$XDG_DATA_HOME/icons/hicolor/512x512/apps/swatch.png"
           build_dir=target/podman/build
           if [ "$SWATCH_FEDORA" = rawhide ]; then
             build_dir=target/podman/rawhide/build
@@ -86,10 +87,13 @@ jobs:
           test -x "$HOME/.local/bin/swatch"
           cmp "$build_dir/release/swatch" "$HOME/.local/bin/swatch"
           cmp swatch.desktop "$desktop"
+          grep -Fxq "Icon=swatch" "$desktop"
+          cmp assets/swatch.png "$icon"
           desktop-file-validate "$desktop"
           just uninstall
           test ! -e "$HOME/.local/bin/swatch"
           test ! -e "$desktop"
+          test ! -e "$icon"
       - name: Build and test the RPM
         run: just rpm-check
 

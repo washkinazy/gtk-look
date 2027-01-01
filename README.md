@@ -66,16 +66,16 @@ separately because apps may follow the portal.
 
 `just install` builds the optimized release in Podman using the same caches as
 the development recipes. It installs the binary to `~/.local/bin/swatch` and
-the desktop entry to
-`${XDG_DATA_HOME:-$HOME/.local/share}/applications/swatch.desktop`.
+the desktop entry and launcher icon under `${XDG_DATA_HOME:-$HOME/.local/share}`.
+The icon uses the `icons/hicolor/512x512/apps` directory.
 
 ```sh
 just install
 ```
 
 Open **Swatch** from the application launcher or run `swatch` with
-`~/.local/bin` on your PATH. Run `just uninstall` to remove the executable
-and launcher.
+`~/.local/bin` on your PATH. Run `just uninstall` to remove the executable,
+desktop entry, and launcher icon.
 
 
 ## Profiles and command line
