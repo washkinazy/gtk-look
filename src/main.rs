@@ -83,13 +83,13 @@ fn show_window(app: &gtk::Application) {
     {
         pages.add_titled(&settings_page(&[source]), Some(id), label);
     }
+    let mut compatibility = vec![observation::compatibility_panel()];
+    if niri_cursor::is_niri_session() {
+        compatibility.push(niri_cursor::panel());
+    }
+    compatibility.extend([compat::panel(), flatpak_override::panel()]);
     pages.add_titled(
-        &settings_page(&[
-            observation::compatibility_panel(),
-            niri_cursor::panel(),
-            compat::panel(),
-            flatpak_override::panel(),
-        ]),
+        &settings_page(&compatibility),
         Some("compatibility"),
         "Compatibility",
     );

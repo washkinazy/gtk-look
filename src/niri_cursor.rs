@@ -128,6 +128,25 @@ fn cursor_preferences() -> CursorValues {
     CursorValues::gsettings(&Snapshot::read())
 }
 
+pub fn is_niri_session() -> bool {
+    let desktop = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let socket_present = env::var_os("NIRI_SOCKET").is_some_and(|value| !value.is_empty());
+    matches_niri_session(&desktop, socket_present)
+}
+
+fn matches_niri_session(desktop: &str, socket_present: bool) -> bool {
+    let mut names = desktop
+        .split(':')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .peekable();
+    if names.peek().is_some() {
+        names.any(|name| name.eq_ignore_ascii_case("niri"))
+    } else {
+        socket_present
+    }
+}
+
 /// Compares cursor sources and offers an export for manual integration in Niri.
 pub fn panel() -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -298,6 +317,16 @@ fn label(text: &str, selectable: bool) -> gtk::Label {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_desktop_takes_precedence_over_an_inherited_socket() {
+        for desktop in ["Umbriel", "Hyprland", "GNOME"] {
+            assert!(!matches_niri_session(desktop, true));
+        }
+        assert!(matches_niri_session("Niri:ExampleShell", false));
+        assert!(matches_niri_session("", true));
+        assert!(!matches_niri_session("", false));
+    }
 
     #[test]
     fn compares_only_available_theme_names_and_positive_cursor_sizes() {
