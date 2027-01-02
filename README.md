@@ -23,7 +23,31 @@ supported preferences to GSettings and both GTK 3 and GTK 4 user settings files.
   profile fills in your selections so you can preview them before applying.
 - The menu’s **Diagnostics** screen compares the configured sources and portal
   preference. Compatibility tools there include per-app Flatpak overrides,
-  XSettings and XCursor exports, and a Niri cursor snippet.
+  XSettings and XCursor exports, and a cursor snippet in Niri sessions.
+
+## GTK settings and compositor cursors
+
+On Niri, Umbriel, and Hyprland, **Apply** writes GTK client preferences to
+GSettings and the GTK settings files. Use **Diagnostics → Compare** to see
+those values alongside the portal preference reported by your session. These
+sources can disagree, and apps may use different sources.
+
+The compositor controls the pointer over the desktop. Set that pointer in
+your compositor's configuration.
+
+| Compositor | Where to set the desktop pointer |
+| --- | --- |
+| Niri | In the `cursor` block. GTK Look can export a KDL snippet for manual review. |
+| Umbriel 1.1 | In `[input.cursor]`, set `theme` and `size`. Umbriel can also publish XSettings to its Xwayland clients. [Umbriel configuration][umbriel-config] |
+| Hyprland 0.57 | For Hyprcursor themes, set `HYPRCURSOR_THEME` and `HYPRCURSOR_SIZE`. For legacy Xcursor themes, set `XCURSOR_THEME` and `XCURSOR_SIZE`. [Hyprland cursor settings][hyprland-cursor] |
+
+The XSettings and XCursor exports are for manual session setup. If your
+session already provides an XSettings manager, use that manager to configure
+X11 clients. **Read GTK 3 on X11** requires a working X11 display, such as
+Xwayland, in addition to the GTK 3 diagnostic dependencies.
+
+[umbriel-config]: https://github.com/noctalia-dev/umbriel/blob/v1.1.0/docs/user/configuration.md
+[hyprland-cursor]: https://wiki.hypr.land/configuring/core/environment-variables/#mouse-cursor
 
 ## Install from Fedora COPR
 
