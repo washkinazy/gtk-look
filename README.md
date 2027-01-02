@@ -9,13 +9,15 @@ supported preferences to GSettings and both GTK 3 and GTK 4 user settings files.
   clears your selections. Use **Undo last apply** in the same session to
   restore the previous values. GTK Look preserves unrelated settings and CSS.
 - **Look** keeps choices on the left and their previews on the right. The
-  widget samples, icon gallery, and cursor artwork sit beside the settings
-  they reflect. Hover over a cursor sample to see that pointer in use.
+  widget samples update when you choose a GTK 4 widget theme. The icon gallery
+  and cursor artwork sit beside the settings they reflect. Hover over a cursor
+  sample to see that pointer in use.
 - **Fonts** puts interface, document, and monospace fonts beside
   their live samples, with text scaling above antialiasing, hinting, and
   subpixel settings.
 - **GTK 3** and **GTK 4** in the **Look** preview open native widget, icon,
-  cursor, and font samples in separate windows. The GTK 3 preview and diagnostics use GTK 3
+  cursor, and font samples in separate windows. Use **GTK 3** to preview themes
+  that only supply GTK 3 styles. The GTK 3 preview and diagnostics use GTK 3
   introspection and PyGObject (`gtk3` and `python3-gobject` on Fedora).
 - **Desktop controls** and **Profiles** have dedicated tabs. Loading a
   profile fills in your selections so you can preview them before applying.
@@ -74,8 +76,9 @@ just install
 ```
 
 Open **GTK Look** from the application launcher or run `gtk-look` with
-`~/.local/bin` on your PATH. Run `just uninstall` to remove the executable,
-desktop entry, and launcher icon.
+`~/.local/bin` on your PATH. Launching it again brings the settings window
+forward. Run `just uninstall` to remove the executable, desktop entry, and
+launcher icon.
 
 
 ## Profiles and command line

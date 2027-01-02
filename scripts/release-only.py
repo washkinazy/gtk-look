@@ -70,14 +70,40 @@ def release_only(base, head):
         return False
 
 
+def requires_build(base, head, release_pr=False):
+    if release_pr and release_only(base, head):
+        return False
+    ci_files = {
+        "scripts/auto-merge-checked.py",
+        "scripts/auto-merge-release.py",
+        "scripts/check-version.py",
+        "scripts/release-only.py",
+        "scripts/test-ci-selection.py",
+        "release-please-config.json",
+        ".release-please-manifest.json",
+    }
+    paths = changed_paths(base, head)
+    return not paths or any(
+        not (
+            path.endswith(".md")
+            or path.startswith(("docs/", ".github/"))
+            or path in ci_files
+        )
+        for path in paths
+    )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base")
     parser.add_argument("head")
     parser.add_argument("--pr", action="store_true", help="Compare against the merge base")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--release-only", action="store_true", help="Check version-only changes"
     )
+    mode.add_argument("--requires-build", action="store_true", help="Check if the Fedora matrix is needed")
+    parser.add_argument("--release-pr", action="store_true", help="Allow the release PR fast path")
     args = parser.parse_args()
     try:
         base = (
@@ -87,7 +113,10 @@ if __name__ == "__main__":
             if args.pr
             else args.base
         )
-        result = (release_only if args.release_only else docs_only)(base, args.head)
+        if args.requires_build:
+            result = requires_build(base, args.head, args.release_pr)
+        else:
+            result = (release_only if args.release_only else docs_only)(base, args.head)
     except (ValueError, subprocess.CalledProcessError):
-        result = False
+        result = args.requires_build
     print("true" if result else "false")

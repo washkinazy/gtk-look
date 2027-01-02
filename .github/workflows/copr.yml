@@ -6,6 +6,10 @@ on:
       tag:
         required: true
         type: string
+      commit:
+        description: Commit already verified by the release workflow
+        required: true
+        type: string
     secrets:
       COPR_CONFIG:
         required: true
@@ -30,37 +34,54 @@ jobs:
     timeout-minutes: 15
     env:
       RELEASE_TAG: ${{ inputs.tag }}
+      VERIFIED_COMMIT: ${{ inputs.commit }}
     steps:
       - name: Validate release tag
         shell: bash
         run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
       - name: Install submission tools
-        run: dnf install -y git copr-cli python3
+        run: dnf install -y copr-cli
+      - name: Install tag verification tools
+        if: inputs.commit == ''
+        run: dnf install -y git python3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.commit == ''
         with:
           ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify GTK Look release sources
+        id: source
+        if: inputs.commit == ''
         shell: bash
         run: |
+          set -euo pipefail
+          commit=$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)
+          if ! git -c safe.directory="$GITHUB_WORKSPACE" merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+            echo "The release tag must point to a commit on main."
+            exit 1
+          fi
           if [[ ! -f packaging/gtk-look.spec ]]; then
             echo "Select a GTK Look release tag containing packaging/gtk-look.spec."
             exit 1
           fi
           python3 scripts/check-version.py --tag "$RELEASE_TAG"
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
       - name: Submit tagged sources to COPR
         shell: bash
         env:
           COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+          RELEASE_COMMIT: ${{ inputs.commit || steps.source.outputs.commit }}
         run: |
           set -euo pipefail
           test -n "$COPR_CONFIG"
+          [[ "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           umask 077
           config=$(mktemp)
           trap 'rm -f "$config"' EXIT
           printf '%s\n' "$COPR_CONFIG" > "$config"
           copr-cli --config "$config" buildscm washkinazy/wayland-utils \
             --chroot fedora-45-x86_64 --chroot fedora-rawhide-x86_64 \
-            --clone-url https://github.com/washkinazy/gtk-look.git \
-            --type git --commit "$RELEASE_TAG" --subdir packaging \
+            --clone-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
+            --type git --commit "$RELEASE_COMMIT" --subdir packaging \
             --spec gtk-look.spec --method rpkg --enable-net on --nowait

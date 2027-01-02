@@ -634,6 +634,10 @@ impl Editor {
             .and_then(|scale| scale.parse().ok())
             .unwrap_or(1.0);
         display.preview.update(
+            theme
+                .as_deref()
+                .filter(|_| available.is_none_or(|entry| entry.gtk4))
+                .map(|name| (name, available.map(|entry| entry.path.as_path()))),
             current("icon-theme").as_deref(),
             self.current(&settings::COLOR).as_deref(),
             current("font-name").as_deref(),
@@ -656,25 +660,32 @@ impl Editor {
     fn open_preview(&self) -> Result<(), String> {
         let current = |id| settings::find_field(id).and_then(|field| self.current(field));
         let theme = current("gtk-theme").unwrap_or_default();
-        if self.catalog[0]
-            .iter()
-            .any(|entry| entry.id == theme && !entry.gtk4)
-        {
+        let available = self.catalog[0].iter().find(|entry| entry.id == theme);
+        if available.is_some_and(|entry| !entry.gtk4) {
             return Err(format!(
                 "{theme} has no installed GTK 4 stylesheet to preview."
             ));
         }
         let binary = std::env::current_exe().map_err(|error| error.to_string())?;
+        let color = self.current(&settings::COLOR).unwrap_or_default();
         let argv = [
             "--preview-appearance".to_owned(),
             current("icon-theme").unwrap_or_default(),
             current("cursor-theme").unwrap_or_default(),
             current("cursor-size").unwrap_or_default(),
             current("font-name").unwrap_or_default(),
-            self.current(&settings::COLOR).unwrap_or_default(),
+            color.clone(),
         ];
         let command = gio::SubprocessLauncher::new(gio::SubprocessFlags::NONE);
         if !theme.is_empty() {
+            let theme = if color == "prefer-dark"
+                && crate::look_preview::has_dark_variant(
+                    available.map(|entry| entry.path.as_path()),
+                ) {
+                format!("{theme}:dark")
+            } else {
+                theme
+            };
             command.setenv("GTK_THEME", &theme, true);
         }
         if let Some(cursor) = current("cursor-theme") {
@@ -1055,7 +1066,7 @@ pub fn preview_window(args: &[String]) -> glib::ExitCode {
         ));
         install_preview_css();
         let preview = LookPreview::new(None);
-        preview.update(None, None, None, 1.0);
+        preview.update(None, None, None, None, 1.0);
         content.append(&preview.widgets);
         content.append(&heading("Icons"));
         content.append(&preview.gallery);

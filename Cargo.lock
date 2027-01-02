@@ -524,6 +524,7 @@ name = "gtk-look"
 version = "0.7.4"
 dependencies = [
  "gtk4",
+ "libc",
 ]
 
 [[package]]
