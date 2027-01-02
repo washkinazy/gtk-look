@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.5](https://github.com/washkinazy/gtk-look/compare/v0.7.4...v0.7.5) (2027-01-02)
+
+
+### Bug Fixes
+
+* preview GTK widget themes and address audit findings ([#30](https://github.com/washkinazy/gtk-look/issues/30)) ([338dce0](https://github.com/washkinazy/gtk-look/commit/338dce068c2da3b7ead72b25a111969491863089))
+
 ## [0.7.4](https://github.com/washkinazy/gtk-look/compare/v0.7.3...v0.7.4) (2027-01-01)
 
 
