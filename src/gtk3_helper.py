@@ -15,6 +15,8 @@ parser.add_argument("--owner", type=int)
 args = parser.parse_args()
 if args.backend:
     os.environ["GDK_BACKEND"] = args.backend
+if args.mode == "preview" and args.theme is not None:
+    os.environ.pop("GTK_THEME", None)
 
 import gi
 

@@ -118,15 +118,12 @@ fn has_stylesheet(theme: &Path, major: u32, minor: u32) -> bool {
 }
 
 fn read_index(path: &Path) -> Option<glib::KeyFile> {
-    let filename = path.join("index.theme");
-    if !filename.is_file() {
-        return None;
-    }
-    let key_file = glib::KeyFile::new();
-    key_file
-        .load_from_file(filename, glib::KeyFileFlags::KEEP_TRANSLATIONS)
-        .ok()?;
-    Some(key_file)
+    crate::ini::read_key_file(
+        &path.join("index.theme"),
+        glib::KeyFileFlags::KEEP_TRANSLATIONS,
+    )
+    .ok()
+    .flatten()
 }
 
 fn display_name(index: &glib::KeyFile, group: &str) -> Option<String> {

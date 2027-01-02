@@ -11,6 +11,7 @@ use crate::ini::IniSnapshot;
 
 const INTERFACE: &str = "org.gnome.desktop.interface";
 const WINDOW: &str = "org.gnome.desktop.wm.preferences";
+const GTK3_RGBA: &str = "gtk-xft-rgba";
 
 #[derive(Clone, Copy, Debug)]
 pub enum Input {
@@ -52,6 +53,24 @@ pub const COLOR: Field = field!(
     Input::Color,
     Some((INTERFACE, "color-scheme")),
     None,
+    None
+);
+
+const FONT_ANTIALIASING: Field = field!(
+    "font-antialiasing",
+    "Font antialiasing",
+    Input::Choice(&["none", "grayscale", "rgba"]),
+    Some((INTERFACE, "font-antialiasing")),
+    None,
+    None
+);
+
+const FONT_RGBA_ORDER: Field = field!(
+    "font-rgba-order",
+    "Subpixel order",
+    Input::Choice(&["rgba", "rgb", "bgr", "vrgb", "vbgr"]),
+    Some((INTERFACE, "font-rgba-order")),
+    Some(GTK3_RGBA),
     None
 );
 
@@ -123,14 +142,7 @@ pub const TYPOGRAPHY: &[Field] = &[
         None,
         None
     ),
-    field!(
-        "font-antialiasing",
-        "Font antialiasing",
-        Input::Choice(&["none", "grayscale", "rgba"]),
-        Some((INTERFACE, "font-antialiasing")),
-        None,
-        None
-    ),
+    FONT_ANTIALIASING,
     field!(
         "font-hinting",
         "Font hinting",
@@ -139,14 +151,7 @@ pub const TYPOGRAPHY: &[Field] = &[
         Some("gtk-xft-hintstyle"),
         Some("gtk-xft-hintstyle")
     ),
-    field!(
-        "font-rgba-order",
-        "Subpixel order",
-        Input::Choice(&["rgba", "rgb", "bgr", "vrgb", "vbgr"]),
-        Some((INTERFACE, "font-rgba-order")),
-        Some("gtk-xft-rgba"),
-        None
-    ),
+    FONT_RGBA_ORDER,
 ];
 
 pub const CONTROLS: &[Field] = &[
@@ -557,6 +562,7 @@ impl Snapshot {
     pub fn plan(&self, selections: &BTreeMap<String, String>) -> Result<Plan, String> {
         let mut changes = Vec::new();
         let mut file_edits: [Vec<(&str, Option<String>)>; 2] = [Vec::new(), Vec::new()];
+        let mut dependencies = Vec::new();
         let mut notes = Vec::new();
 
         for (id, value) in selections {
@@ -604,8 +610,8 @@ impl Snapshot {
                 }
                 notes.push("The legacy dark flag selects a theme variant when one exists.".into());
             } else {
-                if field.id == "font-antialiasing" || field.id == "font-hinting" {
-                    let key = if field.id == "font-antialiasing" {
+                if field.id == FONT_ANTIALIASING.id || field.id == "font-hinting" {
+                    let key = if field.id == FONT_ANTIALIASING.id {
                         "gtk-xft-antialias"
                     } else {
                         "gtk-xft-hinting"
@@ -614,34 +620,60 @@ impl Snapshot {
                     for edits in &mut file_edits {
                         edits.push((key, Some(flag.into())));
                     }
-                    if field.id == "font-antialiasing" {
+                    if field.id == FONT_ANTIALIASING.id {
                         notes.push(
                             "Subpixel order is a separate preference in the Fonts tab.".into(),
                         );
                     }
                 }
                 for (key, edits) in [field.gtk3, field.gtk4].into_iter().zip(&mut file_edits) {
-                    if let Some(key) = key {
+                    if let Some(key) = key.filter(|key| *key != GTK3_RGBA) {
                         edits.push((key, Some(field.file_value(value))));
                     }
                 }
             }
         }
 
-        if let Some(antialiasing) = selections.get("font-antialiasing") {
-            let subpixel = find_field("font-rgba-order").expect("subpixel order is defined");
-            let value = if antialiasing == "rgba" {
+        if selections.contains_key(FONT_ANTIALIASING.id)
+            || selections.contains_key(FONT_RGBA_ORDER.id)
+        {
+            // GTK 3 encodes both preferences in its subpixel order. A saved order stays
+            // available in GSettings even when grayscale or disabled antialiasing uses "none".
+            let gtk3 = self.files[0].as_ref().map_err(Clone::clone)?;
+            let antialiasing = selections
+                .get(FONT_ANTIALIASING.id)
+                .cloned()
+                .or_else(|| self.gsettings_value(&FONT_ANTIALIASING));
+            let subpixel = antialiasing.as_deref().map_or_else(
+                || {
+                    gtk3.value("gtk-xft-antialias") != Some("0")
+                        && matches!(gtk3.value(GTK3_RGBA), Some("rgb" | "bgr" | "vrgb" | "vbgr"))
+                },
+                |mode| mode == "rgba",
+            );
+            let value = if subpixel {
                 let order = selections
-                    .get(subpixel.id)
+                    .get(FONT_RGBA_ORDER.id)
                     .cloned()
-                    .or_else(|| self.current(subpixel))
+                    .or_else(|| self.current(&FONT_RGBA_ORDER))
+                    .filter(|value| FONT_RGBA_ORDER.validate(value).is_ok())
                     .unwrap_or_else(|| "rgb".into());
-                subpixel.file_value(&order)
+                FONT_RGBA_ORDER.file_value(&order)
             } else {
                 "none".into()
             };
-            file_edits[0].retain(|(key, _)| *key != "gtk-xft-rgba");
-            file_edits[0].push(("gtk-xft-rgba", Some(value)));
+            file_edits[0].push((GTK3_RGBA, Some(value)));
+            for field in
+                std::iter::once(&FONT_ANTIALIASING).chain(subpixel.then_some(&FONT_RGBA_ORDER))
+            {
+                if let Some(setting) = self.settings.get(field.id)
+                    && !changes.iter().any(|change| {
+                        matches!(change, Change::GSettings { start, .. } if start.key == setting.key)
+                    })
+                {
+                    dependencies.push(setting.clone());
+                }
+            }
         }
 
         for (edits, file) in file_edits.into_iter().zip(&self.files) {
@@ -673,6 +705,7 @@ impl Snapshot {
         }
         Ok(Plan {
             changes,
+            dependencies,
             notes,
             state_dir: self.state_dir.clone(),
         })
@@ -809,6 +842,7 @@ impl Drop for SettingsLock {
 
 pub struct Plan {
     changes: Vec<Change>,
+    dependencies: Vec<Setting>,
     pub notes: Vec<String>,
     state_dir: PathBuf,
 }
@@ -863,6 +897,11 @@ impl Plan {
             .map_err(|err| format!("Could not lock settings: {err}"))?;
         let _lock = SettingsLock(lock);
 
+        for setting in &self.dependencies {
+            if setting.settings.value(setting.key) != setting.effective {
+                return Err(format!("{} changed since the preview", setting.name));
+            }
+        }
         let mut ordered: Vec<_> = (0..self.changes.len()).collect();
         if undo {
             ordered.reverse();

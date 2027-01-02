@@ -2,7 +2,8 @@ set positional-arguments
 
 fedora := env("GTK_LOOK_FEDORA", "45")
 cache_dir := "target/podman"
-build_dir := if fedora == "rawhide" { cache_dir + "/rawhide/build" } else { cache_dir + "/build" }
+local_build_dir := if fedora == "rawhide" { cache_dir + "/rawhide/build" } else { cache_dir + "/build" }
+build_dir := if env("GITHUB_ACTIONS", "") == "true" { "target" } else { local_build_dir }
 
 build: (_cargo "build" "--release" "--locked")
 
@@ -46,6 +47,9 @@ rpm-check:
 _cargo *args:
     #!/usr/bin/env bash
     set -euo pipefail
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+        CARGO_TARGET_DIR="$PWD/{{ build_dir }}" exec cargo "$@"
+    fi
     image=$(just _image dev)
     mkdir -p "{{ cache_dir }}/cargo" "{{ build_dir }}"
     exec podman run --rm --userns=keep-id \

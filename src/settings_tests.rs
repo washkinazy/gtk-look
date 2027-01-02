@@ -50,10 +50,27 @@ impl Fixture {
     <value nick="prefer-dark" value="1"/>
     <value nick="prefer-light" value="2"/>
   </enum>
+  <enum id="org.gnome.desktop.GDesktopFontAntialiasingMode">
+    <value nick="none" value="0"/>
+    <value nick="grayscale" value="1"/>
+    <value nick="rgba" value="2"/>
+  </enum>
+  <enum id="org.gnome.desktop.GDesktopFontRgbaOrder">
+    <value nick="rgb" value="0"/>
+    <value nick="bgr" value="1"/>
+    <value nick="vrgb" value="2"/>
+    <value nick="vbgr" value="3"/>
+  </enum>
   <schema id="org.gnome.desktop.interface" path="/org/gnome/desktop/interface/">
     <key name="font-name" type="s"><default>'Sans 10'</default></key>
     <key name="color-scheme" enum="org.gnome.desktop.GDesktopColorScheme">
       <default>'default'</default>
+    </key>
+    <key name="font-antialiasing" enum="org.gnome.desktop.GDesktopFontAntialiasingMode">
+      <default>'grayscale'</default>
+    </key>
+    <key name="font-rgba-order" enum="org.gnome.desktop.GDesktopFontRgbaOrder">
+      <default>'rgb'</default>
     </key>
   </schema>
 </schemalist>"#,
@@ -79,7 +96,12 @@ impl Fixture {
     fn snapshot(&self, preferences: Option<&(gio::SettingsSchema, gio::Settings)>) -> Snapshot {
         let mut stores = BTreeMap::new();
         if let Some((schema, settings)) = preferences {
-            for key in ["font-name", "color-scheme"] {
+            for key in [
+                "font-name",
+                "color-scheme",
+                FONT_ANTIALIASING.id,
+                FONT_RGBA_ORDER.id,
+            ] {
                 stores.insert(
                     key,
                     Setting {
@@ -110,6 +132,96 @@ impl Drop for Fixture {
 
 fn set(key: &str, value: &str) -> BTreeMap<String, String> {
     BTreeMap::from([(key.into(), value.into())])
+}
+
+#[test]
+fn changing_subpixel_order_respects_grayscale_and_disabled_antialiasing() {
+    for mode in ["grayscale", "none"] {
+        let fixture = Fixture::new();
+        let prefs = fixture.isolated_gsettings();
+        prefs.1.set_string(FONT_ANTIALIASING.id, mode).unwrap();
+        let initial = b"[Settings]\ngtk-xft-rgba=rgb\ncustom=keep\n";
+        fixture.write(3, initial);
+        fixture.write(4, GTK4);
+        let plan = fixture
+            .snapshot(Some(&prefs))
+            .plan(&set(FONT_RGBA_ORDER.id, "bgr"))
+            .unwrap();
+
+        plan.apply().unwrap();
+        assert_eq!(prefs.1.string(FONT_RGBA_ORDER.id), "bgr");
+        assert_eq!(prefs.1.string(FONT_ANTIALIASING.id), mode);
+        assert_eq!(
+            fs::read(fixture.ini(3)).unwrap(),
+            b"[Settings]\ngtk-xft-rgba=none\ncustom=keep\n"
+        );
+        assert_eq!(fs::read(fixture.ini(4)).unwrap(), GTK4);
+
+        plan.undo().unwrap();
+        assert!(prefs.1.user_value(FONT_RGBA_ORDER.id).is_none());
+        assert_eq!(fs::read(fixture.ini(3)).unwrap(), initial);
+    }
+}
+
+#[test]
+fn subpixel_order_and_antialiasing_can_be_applied_together_or_in_either_order() {
+    let order = set(FONT_RGBA_ORDER.id, "vbgr");
+    let mode = set(FONT_ANTIALIASING.id, "rgba");
+    let combined = order.clone().into_iter().chain(mode.clone()).collect();
+    for selections in [
+        vec![combined],
+        vec![order.clone(), mode.clone()],
+        vec![mode, order],
+    ] {
+        let fixture = Fixture::new();
+        let prefs = fixture.isolated_gsettings();
+        let initial = b"[Settings]\ngtk-xft-antialias=1\ngtk-xft-rgba=none\n";
+        fixture.write(3, initial);
+        fixture.write(4, GTK4);
+        let mut plans = Vec::new();
+        for selection in selections {
+            let plan = fixture.snapshot(Some(&prefs)).plan(&selection).unwrap();
+            plan.apply().unwrap();
+            plans.push(plan);
+        }
+
+        assert_eq!(prefs.1.string(FONT_ANTIALIASING.id), "rgba");
+        assert_eq!(prefs.1.string(FONT_RGBA_ORDER.id), "vbgr");
+        assert_eq!(
+            fs::read(fixture.ini(3)).unwrap(),
+            b"[Settings]\ngtk-xft-antialias=1\ngtk-xft-rgba=vbgr\n"
+        );
+        assert_eq!(
+            IniSnapshot::read(&fixture.ini(4)).unwrap().value(GTK3_RGBA),
+            None
+        );
+
+        for plan in plans.iter().rev() {
+            plan.undo().unwrap();
+        }
+        assert!(prefs.1.user_value(FONT_ANTIALIASING.id).is_none());
+        assert!(prefs.1.user_value(FONT_RGBA_ORDER.id).is_none());
+        assert_eq!(fs::read(fixture.ini(3)).unwrap(), initial);
+        assert_eq!(fs::read(fixture.ini(4)).unwrap(), GTK4);
+    }
+}
+
+#[test]
+fn external_antialiasing_change_invalidates_the_subpixel_write_plan() {
+    let fixture = Fixture::new();
+    let prefs = fixture.isolated_gsettings();
+    let original = b"[Settings]\ngtk-xft-rgba=none\n";
+    fixture.write(3, original);
+    let plan = fixture
+        .snapshot(Some(&prefs))
+        .plan(&set(FONT_RGBA_ORDER.id, "bgr"))
+        .unwrap();
+
+    prefs.1.set_string(FONT_ANTIALIASING.id, "rgba").unwrap();
+    let error = plan.apply().unwrap_err();
+    assert!(error.contains("font-antialiasing changed"), "{error}");
+    assert!(prefs.1.user_value(FONT_RGBA_ORDER.id).is_none());
+    assert_eq!(fs::read(fixture.ini(3)).unwrap(), original);
 }
 
 #[test]

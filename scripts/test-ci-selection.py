@@ -90,12 +90,33 @@ class SelectionTests(unittest.TestCase):
             self.assertFalse(selection.release_only("base", "requires"))
             self.assertFalse(selection.release_only("base", "macro"))
 
+    def test_build_selection_preserves_source_and_dependency_checks(self):
+        for paths, expected in [
+            (["README.md", ".github/workflows/ci.yml", "scripts/check-version.py"], False),
+            ([".github/workflows/ci.yml", "src/main.rs"], True),
+            (["Cargo.lock"], True),
+            (["packaging/gtk-look.spec"], True),
+            ([], True),
+        ]:
+            with self.subTest(paths=paths), patch.object(
+                selection, "changed_paths", return_value=paths
+            ):
+                self.assertEqual(selection.requires_build("base", "head"), expected)
+
+        with (
+            patch.object(selection, "release_only", return_value=True),
+            patch.object(selection, "changed_paths", return_value=["Cargo.lock"]),
+        ):
+            self.assertTrue(selection.requires_build("base", "head"))
+            self.assertFalse(selection.requires_build("base", "head", release_pr=True))
+
     def test_gate_requires_the_expected_result_from_every_applicable_job(self):
         workflow = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
         gate = workflow.split("      - name: Require all applicable checks\n", 1)[1]
         shell = "\n".join(line[10:] for line in gate.split("        run: |\n", 1)[1].splitlines())
         build = {
             "CLASSIFY": "success",
+            "WORKFLOWS": "success",
             "DOCS_ONLY": "false",
             "BUILD_REQUIRED": "true",
             "BUILD": "success",
@@ -109,13 +130,95 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue(passes(build))
         for docs_only in ["true", "false"]:
             skip = {**build, "DOCS_ONLY": docs_only, "BUILD_REQUIRED": "false", "BUILD": "skipped"}
+            if docs_only == "true":
+                skip["WORKFLOWS"] = "skipped"
             self.assertTrue(passes(skip))
             self.assertFalse(passes({**skip, "BUILD": "success"}))
             self.assertFalse(passes({**skip, "CLASSIFY": "failure"}))
         self.assertFalse(passes({**build, "DOCS_ONLY": "true"}))
         self.assertFalse(passes({**build, "BUILD_REQUIRED": ""}))
-        for result in ["failure", "cancelled", "skipped", ""]:
-            self.assertFalse(passes({**build, "BUILD": result}))
+        for job in ["WORKFLOWS", "BUILD"]:
+            for result in ["failure", "cancelled", "skipped", ""]:
+                self.assertFalse(passes({**build, job: result}))
+
+
+class CheckedMergeTests(unittest.TestCase):
+    def setUp(self):
+        merge_spec = importlib.util.spec_from_file_location(
+            "checked_merge", Path(__file__).with_name("auto-merge-checked.py")
+        )
+        self.merge = importlib.util.module_from_spec(merge_spec)
+        merge_spec.loader.exec_module(self.merge)
+        self.repo = {"id": 12, "full_name": "owner/repo", "owner": {"id": 34, "login": "owner"}}
+        self.pr = {
+            "number": 7,
+            "state": "open",
+            "draft": False,
+            "user": {"id": 34, "login": "owner"},
+            "base": {"ref": "main", "repo": self.repo},
+            "head": {"ref": "feature", "repo": self.repo, "sha": "checked"},
+        }
+        self.ci = {
+            "__typename": "CheckRun",
+            "workflowName": "Check GTK Look",
+            "name": "CI",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+        }
+
+    def test_failed_ci_notifies_only_for_a_current_run_and_eligible_pr(self):
+        run = {
+            "id": 23,
+            "run_attempt": 1,
+            "name": "Check GTK Look",
+            "event": "pull_request",
+            "conclusion": "failure",
+            "head_repository": self.repo,
+            "head_branch": "feature",
+            "head_sha": "checked",
+            "html_url": "https://github.com/owner/repo/actions/runs/23",
+        }
+        event = {"repository": self.repo, "workflow_run": run}
+        with (
+            patch.object(self.merge, "gh_json") as github,
+            patch.object(self.merge, "notify_failure") as notify,
+        ):
+            github.side_effect = [run, [self.pr], {"headRefOid": "checked"}]
+            self.merge.notify(event)
+            notify.assert_called_once_with(self.repo, 7, "checked", "ci", run["html_url"])
+
+            notify.reset_mock()
+            github.side_effect = [{**run, "run_attempt": 2, "conclusion": "success"}]
+            self.merge.notify(event)
+            notify.assert_not_called()
+
+            github.side_effect = [run, [self.pr], {"headRefOid": "new-head"}]
+            self.merge.notify(event)
+            notify.assert_not_called()
+
+            github.reset_mock()
+            self.merge.notify({**event, "workflow_run": {**run, "head_repository": {"id": 99}}})
+            github.assert_not_called()
+
+    def test_failure_comments_mention_the_owner_and_deduplicate_retries(self):
+        url = "https://github.com/owner/repo/actions/runs/24"
+        marker = "<!-- auto-merge-failure:checked:merge -->"
+        with (
+            patch.object(self.merge.subprocess, "check_output", return_value="") as comments,
+            patch.object(self.merge.subprocess, "run") as post,
+        ):
+            self.merge.notify_failure(self.repo, 7, "checked", "merge", url)
+            post.assert_called_once()
+            args = post.call_args.args[0]
+            self.assertIn("repos/owner/repo/issues/7/comments", args)
+            self.assertIn("@owner", args[-1])
+            self.assertIn(url, args[-1])
+            self.assertIn(marker, args[-1])
+
+            post.reset_mock()
+            comments.return_value = marker
+            self.merge.notify_failure(self.repo, 7, "checked", "merge", url)
+            post.assert_not_called()
 
 
 if __name__ == "__main__":

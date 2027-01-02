@@ -210,15 +210,17 @@ fn settings_file(toolkit_dir: &str) -> gtk::Box {
     let (section, rows) = settings_section("User settings.ini");
     add_row(&rows, "File path", &path.to_string_lossy());
 
-    let file = glib::KeyFile::new();
-    if let Err(error) = file.load_from_file(&path, glib::KeyFileFlags::NONE) {
-        if error.matches(glib::FileError::Noent) {
+    let file = match ini::read_key_file(&path, glib::KeyFileFlags::NONE) {
+        Ok(Some(file)) => file,
+        Ok(None) => {
             add_row(&rows, "File status", "File not found");
-        } else {
-            add_row(&rows, "File error", error.message());
+            return section;
         }
-        return section;
-    }
+        Err(error) => {
+            add_row(&rows, "File error", &error);
+            return section;
+        }
+    };
 
     let Ok(keys) = file.keys(GTK_SETTINGS_GROUP) else {
         add_row(&rows, "File status", "Missing [Settings] section");

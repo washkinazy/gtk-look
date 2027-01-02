@@ -71,15 +71,11 @@ impl IniSnapshot {
                 }
 
                 let expected = Identity::from(&metadata);
-                let file = File::open(path).map_err(|error| at(path, error))?;
+                let file = open_read(path, libc::O_NOFOLLOW).map_err(|error| at(path, error))?;
                 if Identity::from(&file.metadata().map_err(|error| at(path, error))?) != expected {
                     return Err(at(path, "file changed while opening it"));
                 }
-                let mut bytes = Vec::new();
-                (&file)
-                    .take((INI_LIMIT + 1) as u64)
-                    .read_to_end(&mut bytes)
-                    .map_err(|error| at(path, error))?;
+                let bytes = read_bounded(&file).map_err(|error| at(path, error))?;
                 if Identity::from(&fs::symlink_metadata(path).map_err(|error| at(path, error))?)
                     != expected
                     || Identity::from(&file.metadata().map_err(|error| at(path, error))?)
@@ -329,7 +325,56 @@ struct Parsed<'a> {
     insertion: Option<usize>,
 }
 
+/// Inspect a key file without using the editor's stricter link policy.
+pub(crate) fn read_key_file(
+    path: &Path,
+    flags: glib::KeyFileFlags,
+) -> Result<Option<glib::KeyFile>, String> {
+    match fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => return Err(at(path, "expected a regular file")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(at(path, error)),
+    }
+    let file = match open_read(path, 0) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(at(path, error)),
+    };
+    let bytes = read_bounded(&file).map_err(|error| at(path, error))?;
+    parse_key_file(&bytes, flags)
+        .map(Some)
+        .map_err(|error| at(path, error))
+}
+
+fn open_read(path: &Path, flags: i32) -> io::Result<File> {
+    // A regular file checked by path may become a FIFO before open.
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(flags | libc::O_NONBLOCK)
+        .open(path)
+}
+
+fn read_bounded(file: &File) -> Result<Vec<u8>, String> {
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_file() {
+        return Err("expected a regular file".into());
+    }
+    if metadata.len() > INI_LIMIT as u64 {
+        return Err("settings file exceeds 1 MiB".into());
+    }
+    let mut bytes = Vec::new();
+    file.take((INI_LIMIT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    Ok(bytes)
+}
+
 fn validate(bytes: &[u8]) -> Result<(), String> {
+    parse_key_file(bytes, glib::KeyFileFlags::KEEP_TRANSLATIONS).map(|_| ())
+}
+
+fn parse_key_file(bytes: &[u8], flags: glib::KeyFileFlags) -> Result<glib::KeyFile, String> {
     if bytes.len() > INI_LIMIT {
         return Err("settings file exceeds 1 MiB".into());
     }
@@ -337,9 +382,11 @@ fn validate(bytes: &[u8]) -> Result<(), String> {
     if text.contains('\0') {
         return Err("settings file contains NUL bytes".into());
     }
-    glib::KeyFile::new()
-        .load_from_data(text, glib::KeyFileFlags::KEEP_TRANSLATIONS)
-        .map_err(|error| error.to_string())
+    let key_file = glib::KeyFile::new();
+    key_file
+        .load_from_data(text, flags)
+        .map_err(|error| error.to_string())?;
+    Ok(key_file)
 }
 
 fn inspect<'a>(contents: &'a str, group: &str) -> Parsed<'a> {
@@ -472,6 +519,44 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn key_file_inspection_rejects_oversized_and_nonregular_files() {
+        let fixture = Fixture::new();
+        let path = fixture.file(b"[Settings]\nkey=value\n");
+        OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len((INI_LIMIT + 1) as u64)
+            .unwrap();
+        let flags = glib::KeyFileFlags::NONE;
+        assert!(
+            matches!(read_key_file(&path, flags), Err(error) if error.contains("exceeds 1 MiB"))
+        );
+        assert!(
+            matches!(read_key_file(path.parent().unwrap(), flags), Err(error) if error.contains("expected a regular file"))
+        );
+        fs::remove_file(&path).unwrap();
+        assert!(read_key_file(&path, flags).unwrap().is_none());
+    }
+
+    #[test]
+    fn key_file_inspection_preserves_translations_in_linked_theme_indexes() {
+        let fixture = Fixture::new();
+        let original = fixture.file(b"[Icon Theme]\nName=Example\nName[fr]=Exemple\n");
+        let link = fixture.0.join("index.theme");
+        symlink(original, &link).unwrap();
+        let key_file = read_key_file(&link, glib::KeyFileFlags::KEEP_TRANSLATIONS)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            key_file
+                .locale_string("Icon Theme", "Name", Some("fr"))
+                .unwrap(),
+            "Exemple"
+        );
     }
 
     #[test]

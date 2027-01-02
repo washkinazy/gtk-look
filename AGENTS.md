@@ -26,18 +26,21 @@ Niri first. Read [README.md](README.md) for the current scope and local commands
    after validation. For other PRs, use a head-commit guard when merging.
 5. Release Please updates the version files and changelog in its own PR.
    Version-only release PRs merge after CI. Release Please then tags the merge
-   and publishes the GitHub release. The release workflow attaches the binary
-   and desktop entry. Verify the merge and release, then sync local `main`.
+   and publishes the GitHub release. The release workflow attaches Fedora 45
+   and Rawhide archives containing the binary, desktop entry, and icon, plus
+   checksums. Verify the merge and release, then sync local `main`.
 
 ## Implementation
 
 - Treat GSettings preferences, user GTK settings files, and GTK's effective
   settings as distinct sources. Keep the window usable when a schema, key, or
   file is missing or a settings file cannot be parsed.
-- Keep 0.1.0 read-only. When editing is added, write each changed setting to
-  GSettings and to the GTK 3 and GTK 4 user settings files wherever an
-  equivalent key exists. Preserve unrelated settings, stylesheets, and assets.
-  Report any target that could not be updated.
+- Apply each changed setting to GSettings and the GTK 3 and GTK 4 user settings
+  files wherever an equivalent key exists. Preserve unrelated settings,
+  stylesheets, and assets. Report any target that could not be updated. Keep
+  in-session Undo aligned with the settings Apply actually changes.
+- Keep theme previews isolated from saved desktop settings until Apply.
+  Preserve the existing `.swatch` profiles and their library location.
 - Commit `Cargo.lock` and document native dependencies. Keep first-party Rust
   free of unsafe code unless a narrowly scoped integration requires it and its
   invariants are documented.
@@ -60,5 +63,5 @@ cargo doc --workspace --no-deps --locked --offline
 - Report missing tools and blocked checks. Run `cargo audit --deny unsound
   --deny yanked` after dependency updates when cargo-audit is available.
 - Smoke-test window startup and visible settings on Niri. Use an isolated
-  settings backend for future write tests and a temporary home for installer
+  settings backend for write tests and a temporary home for installer
   checks.

@@ -15,7 +15,7 @@ permissions:
 jobs:
   classify:
     name: Select checks
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.diff.outputs.docs_only }}
       build: ${{ steps.diff.outputs.build }}
@@ -38,54 +38,85 @@ jobs:
             docs_only=$(python3 scripts/release-only.py "$BASE_SHA" "$HEAD_SHA" --pr)
             if [ "$docs_only" = true ]; then
               build=false
-            elif [ "$RELEASE_PR" = true ] &&
-                 [ "$(python3 scripts/release-only.py "$BASE_SHA" "$HEAD_SHA" --pr --release-only)" = true ]; then
-              build=false
+            else
+              set -- "$BASE_SHA" "$HEAD_SHA" --pr --requires-build
+              if [ "$RELEASE_PR" = true ]; then
+                set -- "$@" --release-pr
+              fi
+              build=$(python3 scripts/release-only.py "$@")
             fi
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
-      - name: Test CI selection
-        if: steps.diff.outputs.docs_only != 'true'
-        run: python3 -B scripts/test-ci-selection.py
+
+  workflow-validation:
+    name: Validate workflows and release versions
+    needs: classify
+    if: needs.classify.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    steps:
+      - name: Install validation tools
+        run: dnf install -y git python3 ShellCheck tar gzip /usr/bin/curl
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Verify version metadata
-        if: steps.diff.outputs.docs_only != 'true'
         run: python3 scripts/check-version.py
+      - name: Test CI selection
+        run: python3 -B scripts/test-ci-selection.py
+      - name: Validate workflows
+        run: |
+          curl --fail --silent --show-error --location https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
 
   check:
     name: Fedora ${{ matrix.fedora }}
     needs: classify
     if: needs.classify.outputs.build == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         fedora: ['45', rawhide]
-    env:
-      GTK_LOOK_FEDORA: ${{ matrix.fedora }}
+    container: registry.fedoraproject.org/fedora:${{ matrix.fedora }}
     steps:
+      - name: Install build tools and native libraries
+        run: dnf install -y git rust cargo rustfmt clippy gcc just pkgconf-pkg-config gtk4-devel rpm-build redhat-rpm-config desktop-file-utils tar gzip zstd
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install recipe runner and desktop validator
+      - name: Cache Cargo registry downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+          key: cargo-registry-all-${{ hashFiles('Cargo.lock') }}
+      - run: cargo fetch --locked
+      - name: Check Rust source
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes just desktop-file-utils
-      - run: just check
-      - run: just test
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+          cargo test --workspace --locked --offline
+          cargo build --workspace --locked --offline
+          cargo doc --workspace --no-deps --locked --offline
       - name: Verify release installation and removal
+        env:
+          CARGO_NET_OFFLINE: 'true'
         run: |
-          export XDG_DATA_HOME="$RUNNER_TEMP/gtk-look-install"
+          install_home=$(mktemp -d "$RUNNER_TEMP/install.XXXXXX")
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          export HOME="$install_home"
+          export XDG_DATA_HOME="$install_home/.local/share"
           desktop="$XDG_DATA_HOME/applications/io.github.washkinazy.GtkLook.desktop"
           icon="$XDG_DATA_HOME/icons/hicolor/512x512/apps/gtk-look.png"
-          build_dir=target/podman/build
-          if [ "$GTK_LOOK_FEDORA" = rawhide ]; then
-            build_dir=target/podman/rawhide/build
-          fi
           just install
           test -x "$HOME/.local/bin/gtk-look"
-          cmp "$build_dir/release/gtk-look" "$HOME/.local/bin/gtk-look"
+          cmp target/release/gtk-look "$HOME/.local/bin/gtk-look"
           cmp io.github.washkinazy.GtkLook.desktop "$desktop"
           grep -Fxq "Icon=gtk-look" "$desktop"
           cmp assets/gtk-look.png "$icon"
@@ -95,24 +126,31 @@ jobs:
           test ! -e "$desktop"
           test ! -e "$icon"
       - name: Build and test the RPM
-        run: just rpm-check
+        run: |
+          version=$(cat VERSION)
+          topdir="$RUNNER_TEMP/rpmbuild"
+          mkdir -p "$topdir/SOURCES"
+          git -c safe.directory="$GITHUB_WORKSPACE" archive --format=tar.gz --prefix="gtk-look-$version/" HEAD > "$topdir/SOURCES/gtk-look-$version.tar.gz"
+          CARGO_NET_OFFLINE=true rpmbuild -ba --define "_topdir $topdir" packaging/gtk-look.spec
 
   ci:
     name: CI
     if: always()
-    needs: [classify, check]
-    runs-on: ubuntu-26.04
+    needs: [classify, workflow-validation, check]
+    runs-on: ubuntu-latest
     steps:
       - name: Require all applicable checks
         env:
           CLASSIFY: ${{ needs.classify.result }}
+          WORKFLOWS: ${{ needs.workflow-validation.result }}
           DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
           BUILD_REQUIRED: ${{ needs.classify.outputs.build }}
           BUILD: ${{ needs.check.result }}
         run: |
           test "$CLASSIFY" = success
           case "$DOCS_ONLY:$BUILD_REQUIRED" in
-            true:false|false:false) test "$BUILD" = skipped ;;
-            false:true) test "$BUILD" = success ;;
+            true:false) test "$WORKFLOWS:$BUILD" = skipped:skipped ;;
+            false:false) test "$WORKFLOWS:$BUILD" = success:skipped ;;
+            false:true) test "$WORKFLOWS:$BUILD" = success:success ;;
             *) exit 1 ;;
           esac
