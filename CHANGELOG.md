@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.6](https://github.com/washkinazy/gtk-look/compare/v0.7.5...v0.7.6) (2027-01-02)
+
+
+### Bug Fixes
+
+* scope GTK Look cursor controls to Niri sessions ([#32](https://github.com/washkinazy/gtk-look/issues/32)) ([3974280](https://github.com/washkinazy/gtk-look/commit/39742803220c26cc991d99e377c9fde52ac1c9d4))
+
 ## [0.7.5](https://github.com/washkinazy/gtk-look/compare/v0.7.4...v0.7.5) (2027-01-02)
 
 

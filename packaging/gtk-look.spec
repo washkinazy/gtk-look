@@ -2,7 +2,7 @@
 
 Name:           gtk-look
 # x-release-please-start-version
-Version:        0.7.5
+Version:        0.7.6
 # x-release-please-end
 Release:        1%{?dist}
 Summary:        Desktop appearance picker for GTK
